@@ -59,7 +59,7 @@ const QUOTED: usize = 200;
 const CHANGED: usize = 400;
 /// The size of the pane's text, and the height of a line, in points.
 const SIZE: f64 = 9.0;
-const ROW: f64 = 12.5;
+pub(super) const ROW: f64 = 12.5;
 /// How many lines stay in view above and below the cursor.
 const SCROLL_OFF: usize = 2;
 
@@ -827,6 +827,42 @@ impl Viewer {
             self.ai.cursor = Some(row.key.clone());
             self.ai.column = self.ai.column.min(row.cells.len().saturating_sub(1));
         }
+    }
+
+    /// The first line the pane shows.
+    #[cfg(test)]
+    pub(super) fn ai_top(&self) -> usize {
+        self.ai.top
+    }
+
+    /// Moves the pane `by` lines (down where it is more than none), as a
+    /// wheel does, whether the pane has the keys or not: the cursor stays
+    /// on its line unless that would leave what is shown; then it is
+    /// carried along. Returns whether anything moved.
+    pub(super) fn ai_scroll(&mut self, by: isize) -> bool {
+        let (_, rows, at) = self.ai_layout();
+        let count = rows.len();
+        if count == 0 {
+            return false;
+        }
+        let shown = self.ai.height.max(1);
+        let off = SCROLL_OFF.min(shown / 2);
+        let before = self.ai.top;
+        // No further than the cursor on the last line would take it.
+        let most = (count + off)
+            .saturating_sub(shown)
+            .min((count - 1).saturating_sub(off))
+            .max(before);
+        let top = before.saturating_add_signed(by).min(most);
+        // The lines `ai_markup` leaves the pane where it is for.
+        let low = if top == 0 { 0 } else { top + off };
+        let high = (top + shown).saturating_sub(off + 1).min(count - 1);
+        let row = at.clamp(low.min(high), high);
+        self.ai.top = top;
+        if row != at {
+            self.ai_to_row(&rows, row);
+        }
+        top != before || row != at
     }
 
     /// The cursor to the first line of the next thread after line `at`,

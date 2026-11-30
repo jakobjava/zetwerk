@@ -69,6 +69,7 @@ mod styles;
 pub mod tutor;
 mod vim;
 mod waiting;
+mod wheel;
 mod written;
 
 use std::cell::{Cell, RefCell};
@@ -2555,6 +2556,7 @@ impl Viewer {
             return scene;
         }
         let mut scene = Scene::default();
+        self.pointer.panels.clear();
         let (width, height) = (f64::from(self.window.0), f64::from(self.window.1));
         solid(&mut scene, has, BACKDROP, (0.0, 0.0, width, height));
         self.cursor_at = None;
@@ -3375,7 +3377,9 @@ impl Viewer {
         };
         let (width, height) = (image.pixmap.width(), image.pixmap.height());
         let (x, y) = position((f64::from(width), f64::from(height)));
-        self.pointer.placed = Some((x.round(), y.round(), f64::from(width), f64::from(height)));
+        let placed = (x.round(), y.round(), f64::from(width), f64::from(height));
+        self.pointer.placed = Some(placed);
+        self.pointer.panels.push(placed);
         scene.quads.push(Quad {
             texture: image.id,
             x: x.round() as f32,

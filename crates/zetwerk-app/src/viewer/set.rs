@@ -1051,6 +1051,34 @@ impl Viewer {
         panel.chosen = at;
     }
 
+    /// Chooses the setting `by` settings down the panel (up where it is
+    /// less than none), past the headings, as a wheel does: at either
+    /// end it stays, where the arrows go round. Returns whether another
+    /// was chosen.
+    pub(super) fn settings_wheel(&mut self, by: isize) -> bool {
+        let rows = self.setting_rows();
+        let Some(panel) = &mut self.settings.panel else {
+            return false;
+        };
+        let start = panel.chosen;
+        let mut at = start.min(rows.len().saturating_sub(1));
+        for _ in 0..by.unsigned_abs() {
+            let next = if by > 0 {
+                (at + 1..rows.len()).find(|&row| !matches!(rows[row], Row::Heading(_)))
+            } else {
+                (0..at)
+                    .rev()
+                    .find(|&row| !matches!(rows[row], Row::Heading(_)))
+            };
+            let Some(next) = next else {
+                break;
+            };
+            at = next;
+        }
+        panel.chosen = at;
+        at != start
+    }
+
     /// A key for the panel of settings. Returns whether it was.
     #[allow(clippy::too_many_lines, reason = "a line or two for every key")]
     pub(super) fn set_key(&mut self, press: KeyPress) -> bool {

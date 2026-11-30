@@ -1137,6 +1137,52 @@ impl Editor {
         self.top = top.min(count.saturating_sub(1));
         self.top
     }
+
+    /// Moves a pane of `visible` rows, `columns` cells wide, `by` rows
+    /// (down where it is more than none), as a wheel does: the cursor
+    /// stays where it is unless it would leave the pane, or come nearer
+    /// than `margin` rows to an edge of it; then it is carried along, in
+    /// the column it was in where its new row is as long. The pane goes
+    /// no further down than the cursor on the last row would take it.
+    /// Returns whether the pane or the cursor moved.
+    pub fn scroll_rows(
+        &mut self,
+        by: isize,
+        columns: usize,
+        visible: usize,
+        margin: usize,
+    ) -> bool {
+        let cursor = self.cursor();
+        let before = self.top;
+        let rows = self.rows(columns);
+        let count = rows.len();
+        if count == 0 || visible == 0 {
+            return false;
+        }
+        let margin = margin.min(visible.saturating_sub(1) / 2);
+        let most = (count + margin).saturating_sub(visible).max(before);
+        let top = before.saturating_add_signed(by).min(most);
+        let row = row_of(rows, cursor);
+        // The rows `scroll_into_view` leaves the pane where it is for.
+        let low = if top == 0 { 0 } else { top + margin };
+        let high = (top + visible).saturating_sub(margin + 1).min(count - 1);
+        let to = row.clamp(low.min(high), high);
+        let (from, onto) = (rows[row].range.clone(), rows[to].range.clone());
+        self.top = top;
+        if to == row {
+            return top != before;
+        }
+        let text = self.text();
+        let column = text[from.start..cursor.clamp(from.start, from.end)]
+            .chars()
+            .count();
+        let offset = text[onto.clone()]
+            .char_indices()
+            .nth(column)
+            .map_or(onto.end, |(at, _)| onto.start + at);
+        self.set_cursor(offset);
+        true
+    }
 }
 
 /// The document as the Vim engine sees it.

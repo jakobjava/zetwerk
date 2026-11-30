@@ -1017,6 +1017,20 @@ impl Viewer {
     pub fn is_picking(&self) -> bool {
         self.picker.is_some()
     }
+
+    /// Chooses the entry `by` entries down the list of places (up where
+    /// it is less than none), as a wheel does: at either end it stays,
+    /// where the arrows go round. Returns whether another was chosen.
+    pub(super) fn picker_wheel(&mut self, by: isize) -> bool {
+        let Some(picker) = &mut self.picker else {
+            return false;
+        };
+        let last = picker.shown.len().saturating_sub(1);
+        let chosen = picker.chosen.saturating_add_signed(by).min(last);
+        let moved = chosen != picker.chosen;
+        picker.chosen = chosen;
+        moved
+    }
 }
 
 impl Picker {

@@ -110,6 +110,11 @@ pub(super) struct Pointer {
     /// places to go.
     completion: Option<Listed>,
     picker: Option<Listed>,
+    /// Every panel drawn in the last frame, in device pixels: left, top,
+    /// width and height. The wheel moves the list of the one it is over.
+    pub(super) panels: Vec<(f64, f64, f64, f64)>,
+    /// What the wheel has moved, and how far it went short of a row.
+    pub(super) wheel: super::wheel::Wheel,
 }
 
 /// A press that the button is still down from.

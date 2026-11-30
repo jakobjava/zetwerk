@@ -476,6 +476,29 @@ impl Viewer {
     }
 
     /// `j`, `k`: to the next row, and the page to its suggestion.
+    /// Steps `by` rows down the manager (up where it is less than none),
+    /// as a wheel does: at either end it stays, where the arrows go
+    /// round. Returns whether it stepped.
+    pub(in super::super) fn review_wheel(&mut self, by: isize) -> bool {
+        let mut moved = false;
+        for _ in 0..by.unsigned_abs() {
+            let Some(manager) = &self.review.manager else {
+                break;
+            };
+            let end = if by > 0 {
+                manager.rows.len().saturating_sub(1)
+            } else {
+                0
+            };
+            if manager.chosen == end {
+                break;
+            }
+            self.review_manager_step(by > 0);
+            moved = true;
+        }
+        moved
+    }
+
     fn review_manager_step(&mut self, forward: bool) {
         let Some(manager) = &mut self.review.manager else {
             return;
@@ -547,6 +570,7 @@ impl Viewer {
             .max(margin)
             .round();
         let y = margin.round();
+        self.pointer.panels.push((x, y, width, height));
         let line = scale.round().max(1.0);
         super::super::solid(
             scene,

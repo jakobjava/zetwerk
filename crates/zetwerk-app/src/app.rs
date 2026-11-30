@@ -592,16 +592,18 @@ impl Session {
                 let shown = self.viewer.where_shown();
                 let line = 60.0 * self.window.scale_factor();
                 let (dx, dy) = wheel::delta(delta, line, self.modifiers.shift_key());
-                if self.modifiers.control_key() {
+                let moved = if self.modifiers.control_key() {
                     self.viewer.zoom_at(1.1_f64.powf(dy / line), self.cursor);
+                    self.viewer.where_shown() != shown
                 } else {
                     // Turning the wheel away from the user moves the page
-                    // down, which is the view moving up.
-                    self.viewer.scroll(-dx, -dy);
-                }
+                    // down, which is the view moving up. What moves is
+                    // what the pointer is over: a list, a pane, the pages.
+                    self.viewer.wheel(-dx, -dy, self.cursor)
+                };
                 // The end of a swipe, or a page that cannot go further:
                 // nothing to draw.
-                if self.viewer.where_shown() == shown {
+                if !moved {
                     return;
                 }
             }

@@ -44,6 +44,7 @@ mod typing;
 mod typist;
 mod vim;
 mod waits;
+mod wheel;
 
 /// A viewer in an 800×620 window showing `pages` A4 pages.
 fn viewer(pages: usize) -> Viewer {
