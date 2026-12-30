@@ -27,6 +27,9 @@ use std::time::{Duration, Instant};
 use super::{Mode, Viewer, editor};
 use crate::keys::{Key, KeyPress};
 
+/// Show progress without offering cancellation for an ordinary compile.
+pub(super) const REPORT: Duration = Duration::from_millis(300);
+
 /// A compile is said to run long, and can be stopped, once it has run
 /// this long, and twice as long as the last one took. A change of three
 /// hundred pages of the article compiles in 0.3–0.9 s on this laptop,
@@ -124,7 +127,9 @@ impl Viewer {
     pub fn compiling_at(&self, now: Instant) -> Option<Instant> {
         let since = self.waiting.compiling.or(self.waiting.held)?;
         let (ran, long) = (now.saturating_duration_since(since), self.long());
-        Some(if ran < long {
+        Some(if ran < REPORT && self.waiting.held.is_none() {
+            since + REPORT
+        } else if ran < long {
             since + long
         } else {
             since + Duration::from_secs(seconds(ran) + 1)
@@ -196,6 +201,13 @@ impl Viewer {
             && now.saturating_duration_since(since) >= self.long()
         {
             return Some(format!("typesetting {} s, Ctrl-C stops  ", ran(since)));
+        }
+        if self
+            .waiting
+            .compiling
+            .is_some_and(|since| now.saturating_duration_since(since) >= REPORT)
+        {
+            return Some("Typesetting …  ".to_owned());
         }
         let stopped = self.waiting.stopped.map(|(revision, _)| revision);
         (stopped == Some(self.revision) && !self.is_compiled()).then(|| "stopped  ".to_owned())

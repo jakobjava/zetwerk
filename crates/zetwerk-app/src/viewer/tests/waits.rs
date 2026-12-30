@@ -193,7 +193,8 @@ fn the_status_line_counts_the_seconds_only_while_a_compile_runs() {
     assert_eq!(viewer.compiling_at(now), None);
     // Just begun: said once it has run long.
     viewer.compiling(Some(now), None);
-    assert_eq!(viewer.compiling_at(now), Some(now + waiting::LONG));
+    assert_eq!(viewer.compiling_at(now), Some(now + waiting::REPORT));
+    assert!(viewer.compile_words(now + waiting::REPORT).is_some());
     assert_eq!(viewer.compile_words(now), None);
     // Running long: the next whole second, and only then.
     let since = ago(9);
@@ -210,11 +211,17 @@ fn the_status_line_counts_the_seconds_only_while_a_compile_runs() {
 }
 
 #[test]
-fn a_document_that_always_takes_long_is_said_to_only_beyond_its_usual() {
+fn progress_precedes_the_warning_for_an_unusually_long_compile() {
     let (mut viewer, directory) = editing("Some text.\n");
     viewer.stats.compile_ms = 3000.0;
     viewer.compiling(Some(ago(4)), None);
-    assert_eq!(viewer.compile_words(Instant::now()), None);
+    assert_eq!(
+        viewer
+            .compile_words(Instant::now())
+            .as_deref()
+            .map(str::trim),
+        Some("Typesetting …")
+    );
     press(&mut viewer, "<C-c>");
     assert!(!viewer.take_stop());
     viewer.compiling(Some(ago(7)), None);
