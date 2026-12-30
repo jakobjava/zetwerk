@@ -74,6 +74,7 @@
 //! after every key and every compile, and only the step at hand: once
 //! done it stays done.
 
+use crate::ui::tokens as t;
 use std::path::{Path, PathBuf};
 
 use typst::syntax::{LinkedNode, Source, SyntaxKind};
@@ -107,8 +108,8 @@ const FIRST: &str = "new to zetwerk? :tutor teaches it in twenty minutes, on the
                      (g? lists all there is to do)";
 
 /// The colours of the marks beside the instructions: done, at hand.
-const DONE_COLOUR: &str = "#79740e";
-const NOW_COLOUR: &str = "#d65d0e";
+const DONE_COLOUR: &str = t::PAPER_GREEN;
+const NOW_COLOUR: &str = t::PAPER_BLUE;
 /// How far left of an instruction its mark stands, and how large it is,
 /// in points of the page.
 const MARK_GAP: f64 = 3.5;

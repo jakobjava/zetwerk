@@ -24,6 +24,10 @@
 //! the unsaved text does, and the file stays as the user wrote it.
 
 pub(super) use crate::chrome::typst_string as literal;
+use crate::ui::tokens as t;
+use crate::ui::tokens::{
+    INK as UI_INK, PAPER as UI_PAPER, PAPER_GREEN as UI_PAPER_GREEN, PAPER_RED as UI_PAPER_RED,
+};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -48,8 +52,8 @@ use crate::keys::{Key, KeyPress};
 
 /// What a note on a page looks like: faintly laid over its text, and a
 /// line under it.
-const NOTE_FILL: [u8; 4] = [0xb1, 0x62, 0x86, 0x1c];
-const NOTE_LINE: [u8; 4] = [0xb1, 0x62, 0x86, 0xa0];
+const NOTE_FILL: [u8; 4] = t::rgba(t::PAPER_PURPLE, 0x1c);
+const NOTE_LINE: [u8; 4] = t::rgba(t::PAPER_PURPLE, 0xa0);
 /// The edge of the margin of the page the tags stand off from, in
 /// points, and the size of their text.
 const TAG_GAP: f64 = 4.0;
@@ -58,9 +62,9 @@ const TAG_SIZE: f64 = 5.5;
 const TAG_WORDS: usize = 16;
 /// The stripe of a tag: a note, a question for agents, and one that has
 /// been answered.
-const STRIPE_NOTE: &str = "#b16286";
-const STRIPE_QUESTION: &str = "#458588";
-const STRIPE_ANSWERED: &str = "#98971a";
+const STRIPE_NOTE: &str = t::PAPER_PURPLE;
+const STRIPE_QUESTION: &str = t::PAPER_BLUE;
+const STRIPE_ANSWERED: &str = t::PAPER_GREEN;
 use crate::chrome::ACCENT;
 /// The colours of the panels, as the rest of the interface has them.
 use crate::chrome::BACKGROUND;
@@ -321,12 +325,15 @@ pub(super) fn marker_length(line: &str) -> usize {
 fn change_markup(old: &str, new: &str) -> String {
     let mut markup = String::new();
     if !old.is_empty() {
-        let _ = write!(markup, "#text(fill: rgb(\"#cc241d\"))[#strike[{old}]];");
+        let _ = write!(
+            markup,
+            "#text(fill: rgb(\"{UI_PAPER_RED}\"))[#strike[{old}]];"
+        );
     }
     if !new.is_empty() {
         let _ = write!(
             markup,
-            "#highlight(fill: rgb(\"#b8bb26\").transparentize(45%))[{new}];"
+            "#highlight(fill: rgb(\"{UI_PAPER_GREEN}\").transparentize(45%))[{new}];"
         );
     }
     markup
@@ -364,9 +371,9 @@ pub(super) fn wrap(text: &str, columns: usize, most: usize) -> Vec<String> {
 fn tag_markup(words: &str, stripe: &str) -> String {
     format!(
         "#set page(width: auto, height: auto, margin: 0pt, fill: none)\n\
-         #set text(font: {FONT}, size: {TAG_SIZE}pt, fill: rgb(\"#3c3836\"), hyphenate: false, \
+         #set text(font: {FONT:?}, size: {TAG_SIZE}pt, fill: rgb(\"{UI_INK}\"), hyphenate: false, \
          top-edge: \"ascender\", bottom-edge: \"descender\")\n\
-         #box(fill: rgb(\"#fbf1c7\"), stroke: (left: 1.4pt + rgb(\"{stripe}\")), \
+         #box(fill: rgb(\"{UI_PAPER}\"), stroke: (left: 1.4pt + rgb(\"{stripe}\")), \
          inset: (x: 2.2pt, y: 1.2pt), radius: (right: 1.5pt), {})",
         literal(words)
     )
@@ -381,7 +388,7 @@ fn card_markup(title: &str, lines: &[String], hint: &str) -> String {
     }
     format!(
         "#set page(width: auto, height: auto, margin: 8pt, fill: rgb(\"{BACKGROUND}\"))\n\
-         #set text(font: {FONT}, size: 9pt, fill: rgb(\"{FOREGROUND}\"), ligatures: false, hyphenate: false)\n\
+         #set text(font: {FONT:?}, size: 9pt, fill: rgb(\"{FOREGROUND}\"), ligatures: false, hyphenate: false)\n\
          #stack(\n  spacing: 6pt,\n  text(fill: rgb(\"{ACCENT}\"), {}),\n{stacked}  text(fill: rgb(\"{DIM}\"), {}),\n)",
         literal(title),
         literal(hint)

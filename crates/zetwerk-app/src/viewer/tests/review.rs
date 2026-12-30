@@ -490,7 +490,7 @@ fn suggestions_are_marked_by_kind_and_older_proposals_become_suggestions() {
         .unwrap();
     press(&mut viewer, "gsgs");
     compile(&mut viewer);
-    let remark = tints(&mut viewer, [0x45, 0x85, 0x88, 0x2a]);
+    let remark = tints(&mut viewer, t::rgba(t::PAPER_BLUE, 0x2a));
     assert!(!remark.is_empty(), "the question is marked in its colour");
     // A question moves with the text typed before it.
     press(&mut viewer, "gg/recieve<CR>iVery <Esc>");

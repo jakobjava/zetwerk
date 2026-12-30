@@ -260,6 +260,10 @@ impl Viewer {
         self.notice(message);
     }
 
+    pub(super) fn confirming(&self) -> bool {
+        self.vim.confirm.is_some()
+    }
+
     /// A key while `:s` asks about a match; whether it was taken.
     pub(super) fn confirm_key(&mut self, press: KeyPress) -> bool {
         let Some(confirm) = &mut self.vim.confirm else {

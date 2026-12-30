@@ -24,6 +24,7 @@
 //! a page outside that loop and should match it takes its colours from
 //! [`Viewer::on_paper`].
 
+use crate::ui::tokens as t;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -33,7 +34,6 @@ use typst_layout::Page;
 use zetwerk_typst::PageMap;
 
 use super::{Paging, Scene, TextureId, Viewer, tint};
-use crate::chrome::STATUS_HEIGHT;
 use crate::gpu::Tone;
 
 /// How the pages are coloured, as the user asks for it.
@@ -86,7 +86,7 @@ impl Default for Settings {
 }
 
 /// What lies over a page outside focus: its paper, three fifths opaque.
-const VEIL: [u8; 4] = [0xff, 0xff, 0xff, 0x99];
+const VEIL: [u8; 4] = t::rgba(t::PAPER, 0x99);
 /// Where the typewriter keeps the line when the cursor is not in view,
 /// or too near an edge of it, when it is turned on: in the middle.
 const MIDDLE: f64 = 0.5;
@@ -648,9 +648,7 @@ impl Viewer {
     pub(super) fn zen_status(&self, y: f64, say: bool) -> Option<f64> {
         match (self.comfort.zen, say) {
             (None, _) => Some(y),
-            (Some(_), true) => {
-                Some((f64::from(self.window.1) - STATUS_HEIGHT * self.scale).round())
-            }
+            (Some(_), true) => Some(0.0),
             (Some(_), false) => None,
         }
     }

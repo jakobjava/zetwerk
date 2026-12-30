@@ -53,6 +53,10 @@
 //! `:changes pdf`) or in what an agent is shown.
 
 use super::notes::marker_length as block_mark;
+use crate::ui::tokens as t;
+use crate::ui::tokens::{
+    PAPER_GREEN as UI_PAPER_GREEN, PAPER_RED as UI_PAPER_RED, PAPER_YELLOW as UI_PAPER_YELLOW,
+};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -76,10 +80,10 @@ use crate::typst_text::{self, Ground};
 /// The bar beside a line that changed, and the mark where paragraphs
 /// were taken out. Colours are RGBA; each has a name of its own, to be
 /// given another at night.
-pub(super) const CHANGE_BAR: [u8; 4] = [0x07, 0x66, 0x78, 0xd0];
-pub(super) const CHANGE_GONE: [u8; 4] = [0xcc, 0x24, 0x1d, 0xe0];
+pub(super) const CHANGE_BAR: [u8; 4] = t::rgba(t::PAPER_YELLOW, 0xd0);
+pub(super) const CHANGE_GONE: [u8; 4] = t::rgba(t::PAPER_RED, 0xe0);
 /// The edge beside a paragraph set as it was.
-pub(super) const CHANGE_SLIP_EDGE: [u8; 4] = [0x07, 0x66, 0x78, 0xff];
+pub(super) const CHANGE_SLIP_EDGE: [u8; 4] = t::rgba(t::PAPER_YELLOW, 0xff);
 /// How far left of the text a bar stands, its right side, in points; how
 /// wide it is, in pixels of the interface; how long the mark of what was
 /// taken out is, in points.
@@ -96,10 +100,14 @@ const LOGGED: usize = 300;
 /// How large the text of the page is where it does not say, in points.
 const USUAL_SIZE: f64 = 11.0;
 /// What a proof begins with: how its marks look.
-const PROOF_RULES: &str = "#let zetwerk-new(body) = highlight(fill: rgb(\"#b8bb26\").transparentize(45%), body)\n\
-     #let zetwerk-old(body) = text(fill: rgb(\"#cc241d\"), strike(stroke: 0.7pt + rgb(\"#cc241d\"), body))\n\
-     #let zetwerk-gone(body) = block(text(fill: rgb(\"#cc241d\"), strike(stroke: 0.7pt + rgb(\"#cc241d\"), body)))\n\
-     #let zetwerk-bar() = box(width: 0pt, place(dx: -1.5em, dy: -0.8em, rect(width: 1.5pt, height: 1.05em, fill: rgb(\"#076678\"))))\n";
+static PROOF_RULES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!(
+        "#let zetwerk-new(body) = highlight(fill: rgb(\"{UI_PAPER_GREEN}\").transparentize(45%), body)\n\
+     #let zetwerk-old(body) = text(fill: rgb(\"{UI_PAPER_RED}\"), strike(stroke: 0.7pt + rgb(\"{UI_PAPER_RED}\"), body))\n\
+     #let zetwerk-gone(body) = block(text(fill: rgb(\"{UI_PAPER_RED}\"), strike(stroke: 0.7pt + rgb(\"{UI_PAPER_RED}\"), body)))\n\
+     #let zetwerk-bar() = box(width: 0pt, place(dx: -1.5em, dy: -0.8em, rect(width: 1.5pt, height: 1.05em, fill: rgb(\"{UI_PAPER_YELLOW}\"))))\n"
+    )
+});
 
 /// The version the text is compared with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -408,7 +416,7 @@ struct Marked {
 /// the rules of a proof; and where each edit is in it.
 fn applied(new: &str, edits: &[(Range<usize>, String)]) -> (String, Vec<usize>) {
     let mut proof = String::with_capacity(new.len() + PROOF_RULES.len() + edits.len() * 40);
-    proof.push_str(PROOF_RULES);
+    proof.push_str(&PROOF_RULES);
     let mut marks = Vec::new();
     let mut at = 0;
     for (range, put) in edits {
@@ -1968,11 +1976,11 @@ fn slip_body(new: &Source, old: &str, passage: &Passage) -> Option<String> {
     if passage.is_deletion() {
         let was = old.get(passage.old.clone())?;
         let lead = block_mark(was);
-        return Some(format!("{PROOF_RULES}#zetwerk-gone[{}]", &was[lead..]));
+        return Some(format!("{}#zetwerk-gone[{}]", *PROOF_RULES, &was[lead..]));
     }
     let range = passage.new.clone();
     let lead = block_mark(&text[range.clone()]);
-    let mut body = String::from(PROOF_RULES);
+    let mut body = PROOF_RULES.clone();
     let mut at = range.start + lead;
     for (place, put) in &edits {
         if place.start < at {

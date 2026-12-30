@@ -10,7 +10,10 @@ fn over_the_list(viewer: &mut Viewer) -> (f64, f64) {
     let Some(&(left, top, width, height)) = viewer.pointer.panels.last() else {
         panic!("no panel drawn");
     };
-    (left + width / 2.0, top + height / 2.0)
+    (
+        left + width / 2.0,
+        f64::from(viewer.status_height()) + top + height / 2.0,
+    )
 }
 
 #[test]
@@ -104,7 +107,7 @@ fn over_the_document_manager_the_wheel_goes_down_its_list() {
         .map(str::to_owned);
     let pages = viewer.where_shown();
     let at = over_the_list(&mut viewer);
-    let step = crate::chrome::ROW_HEIGHT * viewer.scale;
+    let step = crate::ui::tokens::ROW * viewer.scale;
     assert!(viewer.wheel(0.0, 3.0 * step, at));
     let picker = viewer.picker.as_ref().unwrap();
     assert_ne!(picker.chosen_label().map(str::to_owned), first);

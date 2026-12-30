@@ -3,7 +3,7 @@
 //! This is the only place that touches the windowing system, the GPU and
 //! the background threads. It turns events into calls on [`Viewer`] and puts
 //! the viewer's scenes on screen. The loop sleeps unless something happened:
-//! there is no timer and no animation, so an idle window costs nothing.
+//! a transition requests frames only until it has reached its destination.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -28,6 +28,7 @@ use crate::viewer::{self, Edited, State, Viewer};
 use crate::watch::FileWatcher;
 
 pub(crate) mod ime;
+mod movement;
 mod present;
 mod refusal;
 mod switch;
@@ -228,6 +229,7 @@ struct Session {
     watcher: Option<FileWatcher>,
     modifiers: ModifiersState,
     cursor: (f64, f64),
+    reduced_motion: bool,
     /// When the input that the next frame responds to arrived.
     input_at: Option<Instant>,
     /// How long input has to pause before the document is compiled.
@@ -373,7 +375,12 @@ impl ApplicationHandler<Event> for App {
             session.viewer.sync();
             sync_at = None;
         }
+        let label = session.viewer.label_deadline();
+        if label.is_some_and(|at| at <= now) {
+            session.window.request_redraw();
+        }
         let deadline = [
+            label.filter(|at| *at > now),
             session.scheduler.deadline(),
             sync_at,
             session.viewer.autoscroll_at(),
@@ -426,6 +433,7 @@ impl Session {
         let env = Environment::with_packages(options.font_set, options.packages.dirs.clone());
         let document = switch::Document::open(&env, options)?;
         let attributes = Window::default_attributes()
+            .with_decorations(false)
             .with_title(switch::title(&options.path))
             .with_inner_size(LogicalSize::new(900.0, 1000.0));
         // The name a desktop knows the window by: its entry in the list
@@ -521,6 +529,7 @@ impl Session {
             watcher,
             modifiers: ModifiersState::empty(),
             cursor: (0.0, 0.0),
+            reduced_motion: movement::reduced(),
             input_at: None,
             debounce: budget.debounce,
             last_edit: None,
@@ -532,6 +541,22 @@ impl Session {
         switch::welcome(&mut session.viewer, options, false);
         session.scheduler.request(Urgency::Now, Instant::now());
         Ok(session)
+    }
+
+    fn left_button(&mut self, state: ElementState) {
+        self.window.set_cursor_visible(true);
+        let now = Instant::now();
+        self.viewer.hover(self.cursor, now);
+        self.viewer
+            .mouse_button(state == ElementState::Pressed, now);
+        if state == ElementState::Pressed {
+            // A click ends what an input method composes.
+            self.viewer.end_composition(true);
+            let shift = self.modifiers.shift_key();
+            self.viewer.pointer_pressed(self.cursor, shift, now);
+        } else {
+            self.viewer.pointer_released();
+        }
     }
 
     fn window_event(&mut self, event: WindowEvent) {
@@ -556,14 +581,17 @@ impl Session {
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = (position.x, position.y);
-                // Nothing to do, and nothing to draw, unless a button is
-                // down.
-                if !self.viewer.pointer_moved(self.cursor) {
+                self.window.set_cursor_visible(true);
+                let changed = self.viewer.hover(self.cursor, Instant::now());
+                if !self.viewer.pointer_moved(self.cursor) && !changed {
                     return;
                 }
                 self.after_keys();
             }
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                self.window.set_cursor_visible(false);
+                self.viewer.clear_hover();
+                self.viewer.direct_motion(event.repeat);
                 ime::keyboard(&mut self.viewer, &ime::Pressed::of(&event, self.modifiers));
                 self.after_keys();
             }
@@ -571,24 +599,32 @@ impl Session {
                 ime::event(&mut self.viewer, event);
                 self.after_keys();
             }
+            WindowEvent::CursorLeft { .. } => {
+                if !self.viewer.clear_hover() {
+                    return;
+                }
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } => {
+                self.window.set_cursor_visible(true);
+                self.viewer.context_actions(self.cursor);
+                self.after_keys();
+            }
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Left,
                 ..
             } => {
-                if state == ElementState::Pressed {
-                    // A click ends what an input method composes.
-                    self.viewer.end_composition(true);
-                    let shift = self.modifiers.shift_key();
-                    self.viewer
-                        .pointer_pressed(self.cursor, shift, Instant::now());
-                } else {
-                    self.viewer.pointer_released();
-                }
+                self.left_button(state);
                 // A press may end typing or take an entry of a list.
                 self.after_keys();
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                self.window.set_cursor_visible(true);
+                self.viewer.direct_motion(true);
                 let shown = self.viewer.where_shown();
                 let line = 60.0 * self.window.scale_factor();
                 let (dx, dy) = wheel::delta(delta, line, self.modifiers.shift_key());
@@ -738,7 +774,12 @@ impl Session {
         self.viewer.stats.texture_bytes = self.gpu.texture_bytes();
 
         let gpu = &self.gpu;
-        let mut scene = self.viewer.scene(&|id| gpu.has(id));
+        let mut scene = self
+            .viewer
+            .desktop_scene(start, self.reduced_motion, &|id| gpu.has(id));
+        if self.viewer.animating() {
+            self.window.request_redraw();
+        }
         for image in &scene.images {
             let pixmap = &image.pixmap;
             self.gpu
@@ -747,13 +788,16 @@ impl Session {
         // No pages are being made or about to be: those of this revision
         // may be made a second time, when Typst refused something that
         // is then shown another way.
-        let settled = self.viewer.is_compiled()
+        let settled = !self.viewer.animating()
+            && self.viewer.is_compiled()
             && compiled_all
             && self.scheduler.deadline().is_none()
             && scene.wanted.is_empty()
             && self.rasterizer.is_idle();
+        self.gpu.effects.clear();
         present::draw_second(self, &mut scene.wanted);
         self.rasterizer.request(scene.wanted);
+        self.gpu.effects = std::mem::take(&mut scene.ui.effects);
         self.gpu.set_paper(&scene.paper);
         self.present(&scene.quads);
         self.viewer

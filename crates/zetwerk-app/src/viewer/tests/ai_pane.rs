@@ -23,7 +23,8 @@ fn the_pane_stands_beside_the_page_and_asks_from_the_command_line() {
     press(&mut viewer, "gI");
     let width = viewer.ai_width();
     assert!(width > 200, "{width}");
-    assert_eq!(viewer.split(), (0, 0, whole - width));
+    let gap = viewer.frame().gap();
+    assert_eq!(viewer.split(), (0, gap, whole - width - gap * 2));
     assert!(viewer.ai_focused());
     assert!(
         pane_drawn(&mut viewer),

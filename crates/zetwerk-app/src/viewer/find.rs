@@ -23,6 +23,7 @@
 //!
 //! `:hlsearch` and `:feedback` turn each of the two off and on.
 
+use crate::ui::tokens as t;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -40,10 +41,10 @@ use crate::editor;
 use crate::keys::{Key, KeyPress};
 
 /// A match of a search on the page, and the one the cursor is on.
-const PAGE_MATCH: [u8; 4] = [0xfa, 0xbd, 0x2f, 0x48];
-const PAGE_MATCH_CURRENT: [u8; 4] = [0xfe, 0x80, 0x19, 0x90];
+const PAGE_MATCH: [u8; 4] = t::PAPER_MATCH;
+const PAGE_MATCH_CURRENT: [u8; 4] = t::rgba(t::PAPER_YELLOW, 0x90);
 /// What a key yanked or put.
-const PAGE_TOOK: [u8; 4] = [0x83, 0xa5, 0x98, 0x60];
+const PAGE_TOOK: [u8; 4] = t::rgba(t::PAPER_BLUE, 0x60);
 
 /// How long what a key yanked or put stays tinted.
 const FLASH: Duration = Duration::from_millis(400);

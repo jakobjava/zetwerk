@@ -49,6 +49,9 @@ const ALL: &[(&str, &str, Does)] = &[
         "h  j  k  l",
         Does::Tells,
     ),
+    ("Open navigation", "Space", Does::Run("navigate")),
+    ("Preview pages", "Space p", Does::Run("navigate pages")),
+    ("Insert an element", "Space i", Does::Run("navigate insert")),
     ("move: a word on, back, to its end", "w  b  e", Does::Tells),
     (
         "move: to the start, the end of the line shown",

@@ -40,6 +40,7 @@
 //! The pane is typeset as the other panels are, and only when what it
 //! shows changes: nothing is asked of the machine while nothing happens.
 
+use crate::ui::tokens as t;
 use std::fmt::Write as _;
 
 use typst::syntax::FileId;
@@ -50,37 +51,25 @@ use super::{PANE, Quad, Scene, TextureId, Viewer, solid};
 use crate::chrome::{FONT, typst_string as literal};
 use crate::keys::{Key, KeyPress};
 
-/// How much of the window the pane takes, and at least, in pixels.
-const SHARE: f64 = 0.38;
-const NARROWEST: u32 = 300;
 /// How many characters of the text a thread is about are shown.
 const QUOTED: usize = 200;
 /// How many characters of a suggestion's old and new text are shown.
 const CHANGED: usize = 400;
 /// The size of the pane's text, and the height of a line, in points.
-const SIZE: f64 = 9.0;
-pub(super) const ROW: f64 = 12.5;
+const SIZE: f64 = t::BODY;
+pub(super) const ROW: f64 = 21.0;
 /// How many lines stay in view above and below the cursor.
 const SCROLL_OFF: usize = 2;
 
-use crate::chrome::{
-    ACCENT, ADDED as GOOD, ALERT as BAD, BACKGROUND, CHOSEN as STATUS_IN_FRONT, DIM as FAINT,
-    FOREGROUND as TEXT,
-};
-/// Vim's colours, as gruvbox has them: the cursor's line, the status
-/// line of a window not in front, the line between windows, what is
-/// selected, and the `~` past the last line.
-const CURSOR_LINE: &str = "#3c3836";
-const STATUS_BEHIND: &str = "#32302f";
-const SPLIT: &str = "#504945";
-const VISUAL: &str = "#665c54";
-const NON_TEXT: &str = "#665c54";
+use crate::chrome::{ACCENT, ADDED as GOOD, ALERT as BAD, DIM as FAINT, FOREGROUND as TEXT};
+use crate::ui::tokens::BASE as BACKGROUND;
+const VISUAL: &str = t::PICKED;
 /// The pane's margins, in points: the status line and the cursor's line
 /// reach across them.
 const LEFT: f64 = 10.0;
 const RIGHT: f64 = 8.0;
-const TOP: f64 = 4.0;
-const BOTTOM: f64 = 18.0;
+const TOP: f64 = t::HEAD;
+const BOTTOM: f64 = t::SHEET_GAP;
 
 /// A stretch of a line in one colour.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -409,7 +398,9 @@ fn push_heading(rows: &mut Vec<Row>, key: &str, title: &str, count: usize) {
         });
     }
     let mut cells: Vec<_> = title.chars().map(|c| (c, ACCENT, true)).collect();
-    cells.extend(format!(" ({count})").chars().map(|c| (c, FAINT, false)));
+    if count > 0 {
+        cells.extend(format!(" ({count})").chars().map(|c| (c, FAINT, false)));
+    }
     rows.push(Row {
         key: (key.to_owned(), 1),
         thread: None,
@@ -491,16 +482,33 @@ fn word(text: &[char], at: usize, forward: bool) -> usize {
 }
 
 impl Viewer {
-    /// How wide the pane is, in pixels: none where it is not shown.
+    pub(super) fn ai_visible(&self) -> bool {
+        self.ai.shown && self.editor.is_some()
+    }
+
     pub(super) fn ai_width(&self) -> u32 {
-        if !self.ai.shown || self.editor.is_none() {
+        if !self.ai_visible() {
             return 0;
         }
-        let width = self.window.0;
-        let wanted = (f64::from(width) * SHARE).round() as u32;
-        wanted
-            .max(NARROWEST.min(width / 2))
-            .min(width.saturating_sub(100))
+        let (left, gap) = self.frame().seam();
+        self.window.0.saturating_sub(left + gap)
+    }
+
+    pub(super) fn ai_blur(&mut self) {
+        self.ai.focused = false;
+    }
+
+    pub(super) fn ai_click(&mut self, (x, y): (f64, f64)) {
+        self.ai.focused = true;
+        if y < TOP * self.scale {
+            if x >= f64::from(self.window.0) - (TOP + t::SHEET_GAP) * self.scale {
+                self.ai_close();
+            }
+            return;
+        }
+        let (_, rows, _) = self.ai_layout();
+        let row = ((y / self.scale - TOP) / ROW).floor().max(0.0) as usize;
+        self.ai_to_row(&rows, self.ai.top + row);
     }
 
     /// Whether keys go to the pane.
@@ -529,16 +537,10 @@ impl Viewer {
             return true;
         }
         if rest.is_empty() {
-            self.ai.shown = !self.ai.shown;
+            self.ai.shown = !self.ai.focused;
             self.ai.focused = self.ai.shown;
             self.ai.asking = false;
             self.arrange();
-            if self.ai.shown {
-                self.notice(
-                    "the AI pane: i asks, j and k move, v and V select, y copies, Enter goes to \
-                     the text, Ctrl-W h back to the page",
-                );
-            }
         } else {
             self.ai_send(rest);
             if std::mem::take(&mut self.ai.asking) {
@@ -650,7 +652,7 @@ impl Viewer {
     fn ai_agent_rows(&self, columns: usize) -> Vec<Row> {
         let shown = self.agents_shown();
         let mut rows = Vec::new();
-        push_heading(&mut rows, "agents", "Agents", shown.len());
+        push_heading(&mut rows, "agents", "Activity", shown.len());
         let mut next = 2;
         let mut push = |rows: &mut Vec<Row>, line: Line, right: Option<Span>| {
             push_rows(rows, "agents", &mut next, None, &line, columns);
@@ -662,9 +664,9 @@ impl Viewer {
             let waiting = if self.agent_at_work().is_some() {
                 "the agent the window called is starting"
             } else if self.agent_on_call() {
-                "none at work; asking calls the agent on call"
+                "Ready for a question."
             } else {
-                "none at work; [ai] agent in the settings lets the window call one"
+                "Set an agent in [ai] to ask a question."
             };
             push(&mut rows, Line::new(0, vec![span(FAINT, waiting)]), None);
         }
@@ -714,7 +716,7 @@ impl Viewer {
     /// every key while the pane is in front. Returns whether it was the
     /// pane's.
     pub(super) fn ai_pane_key(&mut self, press: KeyPress) -> bool {
-        if !self.ai.shown || self.picker.is_some() {
+        if !self.ai.shown || self.picker.is_some() || self.is_setting() {
             self.ai.window_key = false;
             return false;
         }
@@ -1150,25 +1152,17 @@ impl Viewer {
                 selection.as_ref(),
             ));
         }
-        for _ in rows.len().saturating_sub(self.ai.top)..shown {
-            let _ = writeln!(
-                list,
-                "#block(width: 100%, height: {ROW}pt, text(fill: rgb(\"{NON_TEXT}\"), \"~\"))"
-            );
-        }
-        let (status_fill, status_ink) = if in_front {
-            (STATUS_IN_FRONT, TEXT)
-        } else {
-            (STATUS_BEHIND, FAINT)
-        };
+        let status_ink = if in_front { t::BLUE_WORDS } else { FAINT };
         let open = threads.iter().filter(|thread| thread.open).count();
         let waits = threads.iter().filter(|t| t.waiting.is_some()).count();
         let mut said = match &self.ai.visual {
-            Some(visual) if visual.lines => "VISUAL LINE   ".to_owned(),
-            Some(_) => "VISUAL   ".to_owned(),
+            Some(visual) if visual.lines => "Visual line · ".to_owned(),
+            Some(_) => "Visual · ".to_owned(),
             None => String::new(),
         };
-        let _ = write!(said, "{open} open");
+        if open > 0 {
+            let _ = write!(said, "{open} open");
+        }
         if waits > 0 {
             let _ = write!(said, " · {waits} wait for you");
         }
@@ -1178,14 +1172,15 @@ impl Viewer {
         let place = format!("{}/{}", at + 1, rows.len().max(1));
         format!(
             r#"#set page(width: {width}pt, height: {height}pt, margin: (left: {LEFT}pt, right: {RIGHT}pt, top: {TOP}pt, bottom: {BOTTOM}pt), fill: rgb("{BACKGROUND}"),
-  background: place(left, rect(width: 1pt, height: 100%, fill: rgb("{SPLIT}"))),
-  footer-descent: 3pt,
-  footer: block(width: 100%, outset: (left: {LEFT}pt - 1pt, right: {RIGHT}pt), inset: (y: 3pt), fill: rgb("{status_fill}"),
-    text(fill: rgb("{status_ink}"))[#text(weight: "bold", "ai") #h(8pt) #{said} #h(1fr) #{place}]))
-#set text(font: {FONT}, size: {SIZE}pt, fill: rgb("{TEXT}"), ligatures: false, kerning: false, hyphenate: false, top-edge: "ascender", bottom-edge: "descender")
+  header-ascent: 0pt,
+  header: block(width: 100%, height: {TOP}pt, stroke: (bottom: 1pt + rgb("{line}")),
+    align(horizon)[#text(font: {FONT:?}, size: {SIZE}pt, fill: rgb("{status_ink}"), weight: "bold", "Agents") #h(8pt) #text(font: {FONT:?}, size: {small}pt, fill: rgb("{FAINT}"), {said}) #h(1fr) #text(font: {FONT:?}, size: {small}pt, fill: rgb("{FAINT}"), {place}) #h(8pt) #text(size: 18pt, fill: rgb("{FAINT}"), "×")]))
+#set text(font: {FONT:?}, size: {SIZE}pt, fill: rgb("{TEXT}"), ligatures: false, kerning: false, hyphenate: false, top-edge: "ascender", bottom-edge: "descender")
 #set par(justify: false, spacing: 0pt, leading: 0pt)
 #set block(spacing: 0pt)
 {list}"#,
+            small = t::SMALL,
+            line = t::LINE,
             said = literal(&said),
             place = literal(&place),
         )
@@ -1204,7 +1199,12 @@ impl Viewer {
         // The pane's characters are as far apart as the source pane's,
         // at its size: one font, one advance for all of them.
         let advance = self.chrome.cell_width(scale) / scale * SIZE / crate::chrome::SOURCE_SIZE;
-        let markup = self.ai_markup(f64::from(width) / scale, height / scale, advance);
+        let gap = f64::from(self.frame().gap());
+        let markup = self.ai_markup(
+            (f64::from(width) - gap).max(1.0) / scale,
+            (height - gap).max(1.0) / scale,
+            advance,
+        );
         let Some(image) = self.chrome.render(&markup, scale) else {
             return;
         };
@@ -1279,7 +1279,10 @@ fn row_markup(
         );
     }
     let fill = if cursor_line {
-        format!(", fill: rgb(\"{CURSOR_LINE}\"), outset: (left: {LEFT}pt - 1pt, right: {RIGHT}pt)")
+        format!(
+            ", {} outset: (left: 6pt, right: 6pt)",
+            crate::chrome::band(true)
+        )
     } else {
         String::new()
     };

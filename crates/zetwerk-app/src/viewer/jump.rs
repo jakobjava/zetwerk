@@ -31,6 +31,7 @@
 //! screen at any zoom: small, light letters on a ground that lets the
 //! word under it show through.
 
+use crate::ui::tokens as t;
 use std::sync::Arc;
 
 use typst::layout::Rect;
@@ -56,7 +57,7 @@ const HEIGHT: f64 = 20.0;
 /// The ground under a label: dark enough for its light letters to be
 /// read at a glance. The beginning of the word under it is hidden for
 /// as long as the labels are up; the rest of the word says which it is.
-const GROUND: [u8; 4] = [0x28, 0x28, 0x28, 0xe6];
+const GROUND: [u8; 4] = t::rgba(t::SIDE, 0xe6);
 
 /// How far a label's ground reaches beyond its letters at either side,
 /// and how much of the height of a letter's row it leaves out at the top
@@ -244,6 +245,7 @@ impl Viewer {
         let rows: Vec<RowText> = KEYS
             .chars()
             .map(|letter| RowText {
+                spans: Vec::new(),
                 text: letter.to_string(),
                 dim: false,
             })

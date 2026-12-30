@@ -54,6 +54,7 @@ impl Refusal {
     /// drawn into: then nothing more can be done.
     pub(super) fn show(event_loop: &ActiveEventLoop, message: &str) -> Option<Self> {
         let attributes = Window::default_attributes()
+            .with_decorations(false)
             .with_title("zetwerk did not open")
             .with_inner_size(LogicalSize::new(560.0, 160.0));
         let window = Arc::new(event_loop.create_window(attributes).ok()?);

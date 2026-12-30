@@ -286,20 +286,12 @@ fn zen_hides_the_status_line_and_the_aids_and_brings_them_back() {
     assert_eq!(viewer.status_height(), 0);
     assert!(viewer.view.height > usual);
     assert!(!viewer.numbers && viewer.comfort.focus.is_some());
-    // Nothing below the view, unless there is something to say.
     viewer.message = None;
-    let height = f64::from(viewer.window.1) as f32;
-    let below = |scene: &Scene| {
-        scene
-            .quads
-            .iter()
-            .filter(|q| q.y + q.height > height - 1.0 && q.y > height - 40.0)
-            .count()
-    };
+    let at_top = |scene: &Scene| scene.quads.iter().filter(|q| q.y == 0.0).count();
     let quiet = viewer.scene(&|_| false);
     press(&mut viewer, ":");
     let typing = viewer.scene(&|_| false);
-    assert!(below(&typing) > below(&quiet), "the command line shows");
+    assert!(at_top(&typing) > at_top(&quiet), "the command line shows");
     press(&mut viewer, "<Esc>ze");
     assert_eq!(viewer.view.height, usual);
     assert!(viewer.numbers && viewer.comfort.focus.is_none());

@@ -29,6 +29,8 @@
 //! for each page only when that page is drawn; a frame only draws it.
 
 use crate::chrome::FONT;
+use crate::ui::tokens as t;
+use crate::ui::tokens::PAPER_BLUE as UI_PAPER_BLUE;
 use std::collections::HashMap;
 use std::ops::Range;
 
@@ -41,8 +43,8 @@ use crate::typst_text::{self, Around, EMPTY, Enclosure};
 
 /// The frame around what typing goes into, and the edges of the cells
 /// of a table without rules. Colours are RGBA.
-const FRAME: [u8; 4] = [0x45, 0x85, 0x88, 0x80];
-const EDGES: [u8; 4] = [0x92, 0x83, 0x74, 0x60];
+const FRAME: [u8; 4] = t::rgba(t::PAPER_BLUE, 0x80);
+const EDGES: [u8; 4] = t::rgba(t::PAPER_GREY, 0x60);
 /// How far the frame stands off what it frames, and how small it gets
 /// at least, in points.
 const MARGIN: f64 = 2.0;
@@ -133,8 +135,8 @@ impl Side {
 fn hint_markup(word: &str) -> String {
     format!(
         "#set page(width: auto, height: auto, margin: 0pt, fill: none)\n\
-         #set text(font: {FONT}, size: {HINT_SIZE}pt, \
-         fill: rgb(\"#83a598\").transparentize(45%), top-edge: \"ascender\", \
+         #set text(font: {FONT:?}, size: {HINT_SIZE}pt, \
+         fill: rgb(\"{UI_PAPER_BLUE}\").transparentize(45%), top-edge: \"ascender\", \
          bottom-edge: \"descender\")\n\
          {word}"
     )

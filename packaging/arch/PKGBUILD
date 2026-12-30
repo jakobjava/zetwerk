@@ -7,7 +7,7 @@ pkgdesc="A keyboard-driven editor that typesets Typst documents on the page"
 arch=('x86_64')
 url="https://github.com/jakobjava/zetwerk"
 license=('MIT OR Apache-2.0' 'OFL-1.1')
-depends=('gcc-libs' 'glibc')
+depends=('gcc-libs' 'glibc' 'openssl')
 makedepends=('cargo' 'git')
 optdepends=(
     'hunspell-en_gb: spelling of British English'
@@ -17,15 +17,22 @@ optdepends=(
     'wl-clipboard: the system clipboard on Wayland'
     'xclip: the system clipboard on X11'
 )
-provides=('zetwerk')
-conflicts=('zetwerk')
-source=("git+$url.git")
-sha256sums=('SKIP')
-
-pkgver() {
-    cd zetwerk
-    printf '0.1.0.r%s.%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
-}
+# Release jobs supply an archive of the exact checkout that passed CI.
+if [[ -n ${ZETWERK_RELEASE:-} ]]; then
+    pkgname=zetwerk
+    pkgver=$ZETWERK_RELEASE
+    source=('zetwerk.tar.gz')
+    sha256sums=("${ZETWERK_SOURCE_SHA256:?Missing release archive checksum}")
+else
+    provides=('zetwerk')
+    conflicts=('zetwerk')
+    source=("git+$url.git")
+    sha256sums=('SKIP')
+    pkgver() {
+        cd zetwerk
+        printf '%s.r%s.%s' "${pkgver%%.r*}" "$(git rev-list --count HEAD)" "$(git rev-parse --short HEAD)"
+    }
+fi
 
 prepare() {
     cd zetwerk

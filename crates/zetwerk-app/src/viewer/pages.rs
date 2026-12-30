@@ -26,6 +26,7 @@
 //! What is written, and how it is read back, is in [`page_text`]. Each
 //! change is one step for `u`.
 
+use crate::ui::tokens as t;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -53,8 +54,8 @@ const ON_A_PAGE: &str = "x takes it out, Enter shows what can be done with it";
 const NEIGHBOURS: usize = 12;
 /// The colour of the tag beside a page put in, and of the frame around
 /// it while the cursor is on it.
-use crate::chrome::DIM as TAG;
-const FRAME: [u8; 4] = [0x45, 0x85, 0x88, 0xd0];
+use crate::ui::tokens::PAPER_GREY as TAG;
+const FRAME: [u8; 4] = t::rgba(t::PAPER_BLUE, 0xd0);
 /// The size of the tag's text, in points of the page, and its font.
 const TAG_SIZE: f64 = 6.5;
 use crate::chrome::FONT;
@@ -327,7 +328,7 @@ pub(super) fn not_pages(
 fn tag_markup(called: &str, size: f64) -> String {
     format!(
         "#set page(width: auto, height: auto, margin: 0pt, fill: none)\n\
-         #set text(font: {FONT}, size: {size}pt, top-edge: \"ascender\", bottom-edge: \"descender\", fill: rgb(\"{TAG}\").transparentize(15%))\n\
+         #set text(font: {FONT:?}, size: {size}pt, top-edge: \"ascender\", bottom-edge: \"descender\", fill: rgb(\"{TAG}\").transparentize(15%))\n\
          {}",
         crate::figure_text::quoted(called)
             .strip_prefix('"')

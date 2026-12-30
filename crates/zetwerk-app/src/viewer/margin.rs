@@ -24,6 +24,7 @@
 //! of the document, of what is exported or of what an agent sees.
 
 use super::language::change_between;
+use crate::ui::tokens as t;
 use std::collections::HashMap;
 use std::fmt::Write;
 use std::ops::Range;
@@ -58,17 +59,17 @@ use crate::chrome::FONT;
 
 /// The ground under text the compiler complains about, and the bar beside
 /// its line, for errors and for warnings. Colours are RGBA.
-pub(super) const PAGE_ERROR: [u8; 4] = [0xcc, 0x24, 0x1d, 0x2c];
-pub(super) const PAGE_WARNING: [u8; 4] = [0xd7, 0x99, 0x21, 0x2c];
-pub(super) const ERROR_BAR: [u8; 4] = [0xcc, 0x24, 0x1d, 0xa0];
-pub(super) const WARNING_BAR: [u8; 4] = [0xd7, 0x99, 0x21, 0xa0];
+pub(super) const PAGE_ERROR: [u8; 4] = t::rgba(t::PAPER_RED, 0x2c);
+pub(super) const PAGE_WARNING: [u8; 4] = t::rgba(t::PAPER_YELLOW, 0x2c);
+pub(super) const ERROR_BAR: [u8; 4] = t::rgba(t::PAPER_RED, 0xa0);
+pub(super) const WARNING_BAR: [u8; 4] = t::rgba(t::PAPER_YELLOW, 0xa0);
 
 /// The colours of the text of the marks: a tag, the tag the cursor is
 /// on, an error and a warning.
-use crate::chrome::DIM as TAG;
-const CHOSEN: &str = "#af3a03";
-const ERROR: &str = "#cc241d";
-const WARNING: &str = "#b57614";
+use crate::ui::tokens::PAPER_GREY as TAG;
+const CHOSEN: &str = t::PAPER_BLUE;
+const ERROR: &str = t::PAPER_RED;
+const WARNING: &str = t::PAPER_YELLOW;
 
 /// What is known beside the pages.
 #[derive(Default)]
@@ -225,7 +226,7 @@ fn literal(text: &str) -> String {
 fn note_markup(pieces: &[(String, &str)]) -> String {
     let mut markup = format!(
         "#set page(width: auto, height: auto, margin: 0pt, fill: none)\n\
-         #set text(font: {FONT}, size: {SIZE}pt, top-edge: \"ascender\", \
+         #set text(font: {FONT:?}, size: {SIZE}pt, top-edge: \"ascender\", \
          bottom-edge: \"descender\")\n"
     );
     for (index, (text, colour)) in pieces.iter().enumerate() {

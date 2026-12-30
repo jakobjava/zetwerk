@@ -86,16 +86,12 @@ const TICK: Duration = Duration::from_millis(30);
 /// for every pixel the pointer is beyond the edge.
 const STEP: f64 = 4.0;
 const GAIN: f64 = 0.5;
-/// The margin around a list and the room between two of its lines, in
-/// points, as `chrome::list_markup` sets them.
-const LIST_MARGIN: f64 = 8.0;
-const LIST_SPACING: f64 = 6.0;
-
 /// What the pointer is doing, from one of its events to the next.
 #[derive(Default)]
 pub(super) struct Pointer {
     /// The press the button is still down from.
     held: Option<Held>,
+    resizing: bool,
     /// The last press: when it was, where, and the how-manieth of
     /// presses in a row.
     last: Option<(Instant, (f64, f64), u8)>,
@@ -205,9 +201,8 @@ struct Listed {
     /// has.
     first: usize,
     rows: usize,
-    /// How many lines it has above the entries and below them.
+    /// How many lines it has above the entries .
     above: usize,
-    below: usize,
 }
 
 impl Listed {
@@ -217,19 +212,14 @@ impl Listed {
     /// The lines of a list are all as high as each other and as far
     /// apart, so the height of the panel says where each of them is.
     fn entry(&self, at: (f64, f64), scale: f64) -> Option<usize> {
-        let (left, top, width, height) = self.panel;
-        if self.rows == 0 || at.0 < left || at.0 >= left + width {
+        use crate::ui::tokens as t;
+        let (left, top, width, _) = self.panel;
+        if at.0 < left || at.0 >= left + width {
             return None;
         }
-        let lines = (self.above + self.rows + self.below) as f64;
-        let (margin, spacing) = (LIST_MARGIN * scale, LIST_SPACING * scale);
-        let pitch = (height - 2.0 * margin + spacing) / lines;
-        // A row reaches half the room between two lines to either side.
-        let line = ((at.1 - top - margin + spacing / 2.0) / pitch).floor();
-        if line < self.above as f64 || line >= (self.above + self.rows) as f64 {
-            return None;
-        }
-        Some(self.first + line as usize - self.above)
+        let y = (at.1 - top) / scale - t::PANE_PAD - self.above as f64 * t::PANE_HEAD;
+        let row = (y / t::ROW).floor();
+        (row >= 0.0 && row < self.rows as f64).then(|| self.first + row as usize)
     }
 }
 
@@ -261,22 +251,13 @@ impl Pointer {
 
     /// Notes that the panel just drawn is a list: of places to go if
     /// `places`, else of what could be typed. It shows `rows` entries
-    /// from entry `first` on, with `above` lines over them and `below`
-    /// lines under them.
-    pub(super) fn listed(
-        &mut self,
-        places: bool,
-        first: usize,
-        rows: usize,
-        above: usize,
-        below: usize,
-    ) {
+    /// from entry `first` on, with `above` lines over them.
+    pub(super) fn listed(&mut self, places: bool, first: usize, rows: usize, above: usize) {
         let listed = self.placed.take().map(|panel| Listed {
             panel,
             first,
             rows,
             above,
-            below,
         });
         if places {
             self.picker = listed;
@@ -505,6 +486,19 @@ impl Viewer {
     /// Unless a button is down it does not: this is called for every
     /// move of the pointer, and has to cost nothing then.
     pub fn pointer_moved(&mut self, at: (f64, f64)) -> bool {
+        if self.drag_slider(at.0) {
+            return true;
+        }
+        if self.pointer.resizing {
+            let ratio = (at.0 / f64::from(self.window.0.max(1))).clamp(0.25, 0.75);
+            if (self.seam - ratio).abs() < f64::EPSILON {
+                return false;
+            }
+            self.seam = ratio;
+            self.arrange();
+            return true;
+        }
+        let at = self.content_point(at);
         let Some(held) = &mut self.pointer.held else {
             return false;
         };
@@ -523,6 +517,8 @@ impl Viewer {
     /// The button was let go. What is selected stays selected, for the
     /// keys.
     pub fn pointer_released(&mut self) {
+        self.release_slider();
+        self.pointer.resizing = false;
         self.pointer.held = None;
     }
 
@@ -578,7 +574,7 @@ impl Viewer {
         } else {
             f64::from(self.view.width) / 2.0
         };
-        self.zoom_by(factor, (across, at.1));
+        self.zoom_by(factor, (across, self.content_point(at).1));
     }
 
     /// How high the part of the window is that shows text: all of it
@@ -587,11 +583,56 @@ impl Viewer {
         f64::from(self.window.1.saturating_sub(self.status_height()))
     }
 
+    pub(crate) fn context_actions(&mut self, at: (f64, f64)) {
+        if self.is_presenting()
+            || self.grid.is_some()
+            || self.layer_open()
+            || self.is_setting()
+            || self.is_picking()
+            || self.is_reviewing()
+        {
+            return;
+        }
+        if self.content_point(at).1 < 0.0 {
+            self.bar_click(at.0);
+            return;
+        }
+        if self
+            .editor
+            .as_ref()
+            .is_some_and(|e| e.mode() == editor::Mode::Normal && e.is_idle())
+        {
+            let point = self.content_point(at);
+            let (left, gap) = self.frame().seam();
+            if self.ai_visible() && point.0 >= f64::from(left + gap) {
+                self.ai_click((point.0, point.1.max(crate::ui::tokens::HEAD * self.scale)));
+            } else {
+                let source = point.0 < f64::from(self.split().0);
+                if let Some(Target::Here(spot)) = self.target(point, source, false)
+                    && let Some(editor) = self.editor.as_mut()
+                {
+                    editor.jump(spot.range.start);
+                }
+                self.ai_blur();
+            }
+            self.actions_at_cursor();
+        }
+    }
+
     /// A press, the `count`th in a row.
     fn press(&mut self, at: (f64, f64), shift: bool, count: u8) {
         self.pointer.held = None;
         self.tooltip = None;
         if self.present_click(at) {
+            return;
+        }
+        let at = self.content_point(at);
+        if at.1 < 0.0 {
+            self.bar_click(at.0);
+            return;
+        }
+        let at = self.card_point(at);
+        if self.layer_click(at) || self.settings_click(at) {
             return;
         }
         if self.grid.is_some() {
@@ -611,6 +652,16 @@ impl Viewer {
         if at.1 >= self.text_height() || mode == editor::Mode::Command {
             return;
         }
+        let (left, gap) = self.frame().seam();
+        if gap > 0 && (f64::from(left)..f64::from(left + gap)).contains(&at.0) {
+            self.pointer.resizing = true;
+            return;
+        }
+        if self.ai_visible() && at.0 >= f64::from(left + gap) {
+            self.ai_click(at);
+            return;
+        }
+        self.ai_blur();
         let in_source = at.0 < f64::from(self.split().0);
         let spot = match self.target(at, in_source, false) {
             Some(Target::Here(spot)) => spot,
@@ -1175,7 +1226,7 @@ mod tests {
                 let y = f64::midpoint(cell.min.y.to_pt(), cell.max.y.to_pt());
                 return (
                     f64::from(pane_left) + visible.x as f64 + x * zoom,
-                    visible.y as f64 + y * zoom,
+                    f64::from(viewer.status_height()) + visible.y as f64 + y * zoom,
                 );
             }
         }
@@ -1206,7 +1257,7 @@ mod tests {
         let (gutter, cell_width, row_height) = viewer.source_metrics;
         (
             gutter + (cell as f64 + 0.25) * cell_width,
-            (row as f64 + 0.5) * row_height,
+            f64::from(viewer.status_height()) + (row as f64 + 0.5) * row_height,
         )
     }
 
@@ -1411,8 +1462,8 @@ mod tests {
         let (begins, page) = (word_at(&viewer, "begins"), word_at(&viewer, "Page 1"));
         let now = later();
         viewer.pointer_pressed(begins, false, now);
-        // In the status line, below the text.
-        assert!(viewer.pointer_moved((begins.0, viewer.text_height() + 8.0)));
+        // Below the text.
+        assert!(viewer.pointer_moved((begins.0, f64::from(viewer.window.1) + 8.0)));
         assert_eq!(viewer.view.top, 0.0);
         // The first call sets the time; the view moves when it has come.
         assert!(!viewer.autoscroll(now));
@@ -1514,7 +1565,7 @@ mod tests {
         assert!(viewer.pointer_moved(in_source(&viewer, visible - 1, 0)));
         let _ = tints(&mut viewer, PAGE_CURSOR);
         assert_eq!(viewer.state().editing.unwrap().line, visible);
-        assert!(viewer.pointer_moved((from.0, viewer.text_height() + 5.0)));
+        assert!(viewer.pointer_moved((from.0, f64::from(viewer.window.1) + 5.0)));
         assert!(!viewer.autoscroll(now));
         assert!(viewer.autoscroll(now + TICK));
         let _ = tints(&mut viewer, PAGE_CURSOR);
@@ -1971,7 +2022,7 @@ mod tests {
         // The colour `chrome::list_markup` lays under the row.
         let set_off = |x: u32, y: u32| {
             let pixel = pixmap.pixel(x, y).unwrap();
-            (pixel.red(), pixel.green(), pixel.blue()) == (0x50, 0x49, 0x45)
+            [pixel.red(), pixel.green(), pixel.blue()] == crate::ui::tokens::HERE_BAND
         };
         let rows: Vec<u32> = (0..pixmap.height())
             .filter(|y| (0..pixmap.width()).any(|x| set_off(x, *y)))

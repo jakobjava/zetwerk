@@ -27,6 +27,7 @@
 //! the text.
 
 use crate::chrome::FONT;
+use crate::ui::tokens::{FLOAT as UI_FLOAT, RED_WORDS as UI_RED_WORDS, TEXT as UI_TEXT};
 use std::fmt::Write;
 use std::ops::Range;
 use std::sync::Arc;
@@ -166,18 +167,18 @@ fn panel_markup(title: &str, lines: &[String]) -> String {
         written
     };
     let mut stacked = format!(
-        "  text(weight: \"bold\", fill: rgb(\"#fb4934\"), {}),\n",
+        "  text(weight: \"bold\", fill: rgb(\"{UI_RED_WORDS}\"), {}),\n",
         literal(title)
     );
     for line in lines {
         let _ = writeln!(stacked, "  {} + h(0pt),", literal(line));
     }
     format!(
-        r##"#set page(width: auto, height: auto, margin: 10pt, fill: rgb("#282828"))
-#set text(font: {FONT}, size: 11pt, fill: rgb("#ebdbb2"), ligatures: false, hyphenate: false)
+        r#"#set page(width: auto, height: auto, margin: 10pt, fill: rgb("{UI_FLOAT}"))
+#set text(font: {FONT:?}, size: 11pt, fill: rgb("{UI_TEXT}"), ligatures: false, hyphenate: false)
 #stack(
   spacing: 7pt,
-{stacked})"##
+{stacked})"#
     )
 }
 

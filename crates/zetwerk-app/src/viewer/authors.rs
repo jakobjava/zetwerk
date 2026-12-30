@@ -35,6 +35,10 @@
 
 use crate::chrome::FONT;
 use crate::chrome::typst_string as string;
+use crate::ui::tokens as t;
+use crate::ui::tokens::{
+    FLOAT as UI_FLOAT, QUIET as UI_QUIET, RAISED as UI_RAISED, TEXT as UI_TEXT,
+};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -72,24 +76,24 @@ pub enum Tint {
 /// The colours: an agent's text by agent, the same lighter where the
 /// author edited it, and the others. RGBA, laid over the page.
 const AGENT_HUES: [[u8; 3]; 4] = [
-    [0x45, 0x85, 0x88],
-    [0xb1, 0x62, 0x86],
-    [0x68, 0x9d, 0x6a],
-    [0xd6, 0x5d, 0x0e],
+    t::rgb(t::PAPER_BLUE),
+    t::rgb(t::PAPER_PURPLE),
+    t::rgb(t::PAPER_GREEN),
+    t::rgb(t::PAPER_PINK),
 ];
 const AGENT_ALPHA: u8 = 0x40;
 const EDITED_ALPHA: u8 = 0x1c;
-const PASTED: [u8; 4] = [0xd7, 0x99, 0x21, 0x40];
-const OUTSIDE: [u8; 4] = [0x83, 0xa5, 0x98, 0x48];
-const UNKNOWN: [u8; 4] = [0x92, 0x83, 0x74, 0x1c];
+const PASTED: [u8; 4] = t::rgba(t::PAPER_YELLOW, 0x40);
+const OUTSIDE: [u8; 4] = t::rgba(t::PAPER_BLUE, 0x48);
+const UNKNOWN: [u8; 4] = t::rgba(t::PAPER_GREY, 0x1c);
 /// Age, from the newest to the oldest: today, this week, this month,
 /// this year, older.
 const AGES: [[u8; 4]; 5] = [
-    [0xfb, 0x49, 0x34, 0x48],
-    [0xfe, 0x80, 0x19, 0x38],
-    [0xfa, 0xbd, 0x2f, 0x30],
-    [0x83, 0xa5, 0x98, 0x28],
-    [0x92, 0x83, 0x74, 0x18],
+    t::rgba(t::PAPER_RED, 0x48),
+    t::rgba(t::PAPER_YELLOW, 0x38),
+    t::rgba(t::YELLOW, 0x30),
+    t::rgba(t::PAPER_BLUE, 0x28),
+    t::rgba(t::PAPER_GREY, 0x18),
 ];
 const AGE_NAMES: [&str; 5] = [
     "today",
@@ -449,10 +453,10 @@ impl Viewer {
                 Some(Tint::Unread) => "not taken in",
                 _ => "who wrote it",
             };
-            let _ = writeln!(rows, "  text(fill: rgb(\"#fabd2f\"), {}),", string(title));
+            let _ = writeln!(rows, "  text(fill: rgb(\"{UI_TEXT}\"), {}),", string(title));
             let _ = writeln!(
                 rows,
-                "  [#box(width: 9pt, height: 9pt, stroke: 0.5pt + rgb(\"#928374\")) yours],"
+                "  [#box(width: 9pt, height: 9pt, stroke: 0.5pt + rgb(\"{UI_QUIET}\")) yours],"
             );
             let mut legend = self.authors.legend.clone();
             legend.sort_by(|a, b| a.1.cmp(&b.1));
@@ -466,8 +470,8 @@ impl Viewer {
                 );
             }
             let markup = format!(
-                "#set page(width: auto, height: auto, margin: 7pt, fill: rgb(\"#282828\"))\n\
-                 #set text(font: {FONT}, size: 8pt, fill: rgb(\"#ebdbb2\"))\n\
+                "#set page(width: auto, height: auto, margin: 7pt, fill: rgb(\"{UI_FLOAT}\"))\n\
+                 #set text(font: {FONT:?}, size: 8pt, fill: rgb(\"{UI_TEXT}\"))\n\
                  #stack(spacing: 4pt,\n{rows})"
             );
             let bottom = f64::from(self.window.1) - f64::from(self.status_height()) - margin;
@@ -502,17 +506,18 @@ impl Viewer {
     #[allow(clippy::too_many_lines, reason = "a part of the panel after the other")]
     fn shares_markup(&mut self) -> String {
         let Some((_, counted, moved)) = self.shares().cloned() else {
-            return "#set page(width: auto, height: auto, margin: 8pt, fill: rgb(\"#282828\"))\n\
-                    #text(fill: rgb(\"#ebdbb2\"))[no text is being edited]"
-                .to_owned();
+            return format!(
+                "#set page(width: auto, height: auto, margin: 8pt, fill: rgb(\"{UI_FLOAT}\"))\n\
+                    #text(fill: rgb(\"{UI_TEXT}\"))[no text is being edited]"
+            );
         };
         let colour = |kind: Kind| match kind {
-            Kind::Own => [0xeb, 0xdb, 0xb2, 0xff],
-            Kind::Agent => [0x45, 0x85, 0x88, 0xff],
-            Kind::Edited => [0x8e, 0xc0, 0x7c, 0xff],
-            Kind::Pasted => [0xd7, 0x99, 0x21, 0xff],
-            Kind::Outside => [0x83, 0xa5, 0x98, 0xff],
-            Kind::Unknown => [0x66, 0x5c, 0x54, 0xff],
+            Kind::Own => t::rgba(t::TEXT, 0xff),
+            Kind::Agent => t::rgba(t::PAPER_PURPLE, 0xff),
+            Kind::Edited => t::rgba(t::GREEN, 0xff),
+            Kind::Pasted => t::rgba(t::PAPER_YELLOW, 0xff),
+            Kind::Outside => t::rgba(t::PAPER_BLUE, 0xff),
+            Kind::Unknown => t::rgba(t::PICKED, 0xff),
         };
         let bar = |shares: &authorship::Shares, width: f64| {
             let mut cells = Vec::new();
@@ -536,7 +541,7 @@ impl Viewer {
         let mut rows = String::new();
         let _ = writeln!(
             rows,
-            "  text(fill: rgb(\"#fabd2f\"), {}),",
+            "  text(fill: rgb(\"{UI_TEXT}\"), {}),",
             string(&format!(
                 "who wrote this document: {} characters, {} words",
                 whole.total_chars(),
@@ -575,12 +580,12 @@ impl Viewer {
                 .collect();
             let _ = writeln!(
                 rows,
-                "  text(fill: rgb(\"#928374\"), {}),",
+                "  text(fill: rgb(\"{UI_QUIET}\"), {}),",
                 string(&format!("agents: {}", agents.join(", ")))
             );
         }
         if counted.sections.len() > 1 {
-            let _ = writeln!(rows, "  text(fill: rgb(\"#fabd2f\"), \"by section\"),");
+            let _ = writeln!(rows, "  text(fill: rgb(\"{UI_TEXT}\"), \"by section\"),");
             let mut sections = String::new();
             for (title, _, _, shares) in counted.sections.iter().take(14) {
                 let mut title = title
@@ -609,7 +614,7 @@ impl Viewer {
             let mut columns = Vec::new();
             for (_, agent, edited) in &moved {
                 columns.push(format!(
-                    "stack(dir: btt, box(width: 6pt, height: {:.1}pt, fill: {}), box(width: 6pt, height: {:.1}pt, fill: {}), box(width: 6pt, height: {:.1}pt, fill: rgb(\"#3c3836\")))",
+                    "stack(dir: btt, box(width: 6pt, height: {:.1}pt, fill: {}), box(width: 6pt, height: {:.1}pt, fill: {}), box(width: 6pt, height: {:.1}pt, fill: rgb(\"{UI_RAISED}\")))",
                     agent * 0.3,
                     rgba(colour(Kind::Agent)),
                     edited * 0.3,
@@ -619,7 +624,7 @@ impl Viewer {
             }
             let _ = writeln!(
                 rows,
-                "  text(fill: rgb(\"#fabd2f\"), \"over the history: the agents' share, step by step\"),"
+                "  text(fill: rgb(\"{UI_TEXT}\"), \"over the history: the agents' share, step by step\"),"
             );
             let _ = writeln!(
                 rows,
@@ -629,7 +634,7 @@ impl Viewer {
         }
         let _ = writeln!(
             rows,
-            "  text(fill: rgb(\"#928374\"), size: 7pt, {}),",
+            "  text(fill: rgb(\"{UI_QUIET}\"), size: 7pt, {}),",
             string(
                 "counted: letters, digits and signs of the text; not markup, code, comments or \
                  blanks; an equation is one word and one character. Over the history: \
@@ -637,8 +642,8 @@ impl Viewer {
             )
         );
         format!(
-            "#set page(width: 330pt, height: auto, margin: 8pt, fill: rgb(\"#282828\"))\n\
-             #set text(font: {FONT}, size: 8pt, fill: rgb(\"#ebdbb2\"))\n\
+            "#set page(width: 330pt, height: auto, margin: 8pt, fill: rgb(\"{UI_FLOAT}\"))\n\
+             #set text(font: {FONT:?}, size: 8pt, fill: rgb(\"{UI_TEXT}\"))\n\
              #stack(spacing: 7pt,\n{rows})"
         )
     }

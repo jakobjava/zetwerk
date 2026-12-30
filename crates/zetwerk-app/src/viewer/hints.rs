@@ -53,15 +53,9 @@ use crate::chrome::DIM;
 /// Its font, and the size of the status line's text.
 use crate::chrome::FONT;
 use crate::chrome::FOREGROUND as BRIGHT;
-const STATUS_SIZE: f64 = 10.0;
-/// The size the source pane's font is measured at (see
-/// `Chrome::cell_width`).
-const SOURCE_SIZE: f64 = 10.5;
-/// The width of the status line's margin and of the gap behind its mode,
-/// in points; and how many characters its mode is long while a command
-/// is typed (`COMMAND`).
-const STATUS_LEFT: f64 = 8.0 + 10.0;
-const COMMAND_MODE: usize = 7;
+use crate::ui::tokens::{
+    BAR_GAP, CODE as SOURCE_SIZE, COMMAND_LABEL, MONO, TYPE_LINE as STATUS_SIZE,
+};
 /// The grey of the rest of a name on the page.
 const GHOST: &str = "luma(165)";
 /// How much higher a line is than its font is large, about: for the
@@ -291,7 +285,7 @@ fn following_markup(typed: &str, rows: &[(String, String)], columns: usize) -> S
     format!(
         "#set page(width: auto, height: auto, margin: (x: 8pt, y: 6pt), \
          fill: rgb(\"{GROUND}\").transparentize(12%))\n\
-         #set text(font: {FONT}, size: 9pt, fill: rgb(\"{DIM}\"), ligatures: false, \
+         #set text(font: {FONT:?}, size: 9pt, fill: rgb(\"{DIM}\"), ligatures: false, \
          hyphenate: false)\n\
          #grid(\n  columns: {count},\n  column-gutter: ({gutters},),\n  row-gutter: 5pt,\n  \
          grid.cell(colspan: {count}, text(fill: rgb(\"{BRIGHT}\").transparentize(20%), {title})),\n\
@@ -322,7 +316,7 @@ fn ghost_markup(rest: &str, family: Option<&str>, size: f64, in_equation: bool) 
 fn command_ghost_markup(rest: &str) -> String {
     format!(
         "#set page(width: auto, height: {STATUS_HEIGHT}pt, margin: 0pt, fill: none)\n\
-         #set text(font: {FONT}, size: {STATUS_SIZE}pt, fill: rgb(\"{DIM}\"))\n\
+         #set text(font: {MONO:?}, size: {STATUS_SIZE}pt, fill: rgb(\"{DIM}\"))\n\
          #set align(horizon)\n#{}",
         string(rest)
     )
@@ -616,6 +610,7 @@ impl Viewer {
                 && let Some((x, top, _)) = self.caret_at
             {
                 let row = RowText {
+                    spans: Vec::new(),
                     text: rest.text,
                     dim: true,
                 };
@@ -752,10 +747,10 @@ impl Viewer {
         let scale = self.scale;
         let cell = self.chrome.cell_width(scale) * STATUS_SIZE / SOURCE_SIZE;
         // Behind the mode, the prompt, what is typed and the cursor.
-        let x = STATUS_LEFT * scale + (COMMAND_MODE + 1 + typed + 1) as f64 * cell;
-        let y = f64::from(self.window.1) - f64::from(self.status_height());
+        let x = (BAR_GAP * 2.0 + COMMAND_LABEL) * scale + (typed + 2) as f64 * cell;
+        let y = -f64::from(self.status_height());
         let markup = command_ghost_markup(rest);
-        self.panel(scene, has, &markup, |_| (x, y));
+        self.render_panel(scene, has, &markup, None, |_| (x, y));
     }
 }
 

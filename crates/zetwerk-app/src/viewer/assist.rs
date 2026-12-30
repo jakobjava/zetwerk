@@ -6,6 +6,7 @@
 //! What Typst knows comes from its own tooling (`zetwerk_typst::complete`
 //! and its neighbours); this is the keys and the lists.
 
+use crate::ui::tokens as t;
 use zetwerk_typst::Candidate;
 
 use crate::typst_text::{Insert, MATH_INSERTS, TEXT_INSERTS};
@@ -39,6 +40,10 @@ pub(super) struct Entry {
 /// A list of places to go, narrowed by typing.
 pub(super) struct Picker {
     title: &'static str,
+    navigating: bool,
+    caret: super::filter::Caret,
+    hints: bool,
+    count: Option<(usize, usize)>,
     /// What each is listed as and where it is.
     items: Vec<(String, Target)>,
     query: String,
@@ -752,6 +757,10 @@ impl Viewer {
             return;
         }
         self.picker = Some(Picker {
+            navigating: self.layer_open(),
+            caret: super::filter::Caret::default(),
+            hints: false,
+            count: None,
             title,
             shown: (0..items.len()).collect(),
             items,
@@ -826,7 +835,12 @@ impl Viewer {
     }
 
     fn picker_key(&mut self, press: KeyPress) {
+        let in_layer = self.layer_open();
+        let capacity = self.list_capacity();
         let Some(picker) = &mut self.picker else {
+            return;
+        };
+        let Some(press) = picker.navigation_key(press, in_layer, capacity) else {
             return;
         };
         let count = picker.shown.len().max(1);
@@ -837,6 +851,7 @@ impl Viewer {
                 if let Some(back) = back {
                     self.execute(&back);
                 }
+                self.layer_return(true);
             }
             (Key::Enter, _) => {
                 let chosen = picker.shown.get(picker.chosen);
@@ -852,9 +867,13 @@ impl Viewer {
                     // Nothing is chosen: the list stays, for another try.
                     return;
                 }
+                let picker_insert = picker.title == "Insert";
                 self.picker = None;
                 if let Some(typed) = typed {
                     return self.execute(&typed);
+                }
+                if picker_insert && matches!(target, Some(Target::Put { .. })) {
+                    self.editor_key(KeyPress::plain(Key::Char('i')));
                 }
                 match (target, &mut self.editor) {
                     (Some(Target::Choose(row)), _) => self.open_setting(row),
@@ -892,16 +911,40 @@ impl Viewer {
             (Key::Up, _) | (Key::Char('p'), true) => {
                 picker.chosen = (picker.chosen + count - 1) % count;
             }
-            (Key::Backspace, _) => {
-                picker.query.pop();
-                picker.narrow();
-            }
-            (Key::Char(c), false) => {
-                picker.query.push(c);
+            _ if !picker.navigating && picker.caret.edit(&mut picker.query, press) => {
                 picker.narrow();
             }
             _ => {}
         }
+    }
+
+    fn list_capacity(&self) -> usize {
+        (((self.layer_height() - t::PANE_HEAD - 2.0 * t::ROW) / t::ROW) as usize)
+            .clamp(1, LIST_ROWS)
+    }
+
+    pub(super) fn picker_rows(&self) -> Option<super::interaction::Rows> {
+        let picker = self.picker.as_ref()?;
+        let capacity = self.list_capacity();
+        let first = picker.first(capacity);
+        Some((
+            picker.title,
+            1,
+            picker.shown.len().min(capacity),
+            picker.chosen.saturating_sub(first),
+            self.pane_width(),
+            t::ROW,
+            !picker.navigating,
+        ))
+    }
+
+    pub(super) fn picker_label(&self, index: usize) -> Option<String> {
+        let picker = self.picker.as_ref()?;
+        let item = *picker
+            .shown
+            .get(picker.first(self.list_capacity()) + index)?;
+        let name = picker.items.get(item)?.0.replace('\t', " · ");
+        (name.chars().count() as f64 * 7.0 > self.pane_width() - 16.0).then(|| cut(&name, 75))
     }
 
     /// The lists and explanations on screen, over everything else.
@@ -921,16 +964,17 @@ impl Viewer {
             let within = (margin, margin, width - margin, bottom);
             super::lens_place(anchor, size, within, 2.0)
         };
+        let rows_max = self.list_capacity();
         if let Some(completion) = self.completion.as_ref().filter(|_| self.lists_completion()) {
             let first = completion
                 .chosen
-                .saturating_sub(LIST_ROWS / 2)
-                .min(completion.candidates.len().saturating_sub(LIST_ROWS));
+                .saturating_sub(rows_max / 2)
+                .min(completion.candidates.len().saturating_sub(rows_max));
             let rows: Vec<(String, String)> = completion
                 .candidates
                 .iter()
                 .skip(first)
-                .take(LIST_ROWS)
+                .take(rows_max)
                 .map(|entry| {
                     let candidate = &entry.candidate;
                     let plain = || (cut(&candidate.label, 40), candidate.kind.to_owned());
@@ -942,11 +986,15 @@ impl Viewer {
                 .get(completion.chosen)
                 .and_then(|entry| entry.candidate.detail.as_deref())
                 .map(|detail| cut(detail, 70));
-            let markup =
-                chrome::list_markup(None, &rows, completion.chosen - first, detail.as_deref());
+            let markup = chrome::list_markup(
+                None,
+                &rows,
+                completion.chosen - first,
+                detail.as_deref(),
+                self.pane_width().min(t::PANEL_SEARCH),
+            );
             self.panel(scene, has, &markup, near);
-            let below = usize::from(detail.is_some());
-            self.pointer.listed(false, first, rows.len(), 0, below);
+            self.pointer.listed(false, first, rows.len(), 0);
         }
         if let Some(text) = &self.tooltip {
             let mut lines: Vec<String> = text
@@ -961,34 +1009,30 @@ impl Viewer {
             self.panel(scene, has, &markup, near);
         }
         if let Some(picker) = &self.picker {
-            let first = picker
-                .chosen
-                .saturating_sub(LIST_ROWS / 2)
-                .min(picker.shown.len().saturating_sub(LIST_ROWS));
+            let first = picker.first(rows_max);
             let rows: Vec<(String, String)> = picker
                 .shown
                 .iter()
                 .skip(first)
-                .take(LIST_ROWS)
+                .take(rows_max)
                 .map(|item| columns(&picker.items[*item].0))
                 .collect();
-            let title = format!(
-                "{}: {}{}\u{2588}",
-                picker.title,
-                picker.query,
-                self.composed_inline()
+            let title = picker.heading(&self.composed_inline());
+            let chosen = if self.separate_band() {
+                usize::MAX
+            } else {
+                picker.chosen.saturating_sub(first)
+            };
+            let detail = self.help_detail();
+            let markup = chrome::list_markup(
+                Some((picker.title, &title)),
+                &rows,
+                chosen,
+                detail.as_deref(),
+                self.pane_width(),
             );
-            let chosen = picker.chosen.saturating_sub(first);
-            let markup =
-                chrome::list_markup(Some(&title), &rows, chosen, self.help_detail().as_deref());
-            // In the middle, a third of the way down; where the window is
-            // too narrow for it, from its left edge: what is cut off is
-            // the end of the lines, not their beginning.
-            self.panel(scene, has, &markup, |(panel_width, _)| {
-                let left = ((width - panel_width) / 2.0).max(margin.min(width / 2.0));
-                (left, (height / 4.0).max(margin))
-            });
-            self.pointer.listed(true, first, rows.len(), 1, 0);
+            self.card(scene, has, &markup);
+            self.pointer.listed(true, first, rows.len(), 1);
         }
     }
 
@@ -1003,6 +1047,7 @@ impl Viewer {
             if index < picker.shown.len() {
                 picker.chosen = index;
                 self.picker_key(KeyPress::plain(Key::Enter));
+                self.layer_return(false);
             }
         } else if let Some(completion) = &mut self.completion
             && index < completion.candidates.len()
@@ -1034,6 +1079,80 @@ impl Viewer {
 }
 
 impl Picker {
+    fn first(&self, capacity: usize) -> usize {
+        self.chosen
+            .saturating_sub(capacity / 2)
+            .min(self.shown.len().saturating_sub(capacity))
+    }
+
+    fn heading(&self, composed: &str) -> String {
+        let mut letters = self.title.chars();
+        let name = format!(
+            "{}{}",
+            letters.next().unwrap_or_default().to_uppercase(),
+            letters.as_str()
+        );
+        if !self.navigating {
+            return format!("{name}   /{}", self.caret.display(&self.query, composed));
+        }
+        let query = if self.query.is_empty() {
+            String::new()
+        } else {
+            format!("   /{}", self.query)
+        };
+        let keys = if self.hints {
+            " · j k move · / filter · Enter open · Esc back"
+        } else {
+            ""
+        };
+        format!("{name}{query} · {}{keys}", self.shown.len())
+    }
+
+    /// The layer navigates by default. Direct commands start in search.
+    fn navigation_key(
+        &mut self,
+        press: KeyPress,
+        in_layer: bool,
+        capacity: usize,
+    ) -> Option<KeyPress> {
+        if !self.navigating {
+            if in_layer && press.key == Key::Escape {
+                self.navigating = true;
+                return None;
+            }
+            return Some(press);
+        }
+        if press.ctrl {
+            return Some(press);
+        }
+        let last = self.shown.len().saturating_sub(1);
+        let (from, by) = self.count.take().unwrap_or((self.chosen, 1));
+        match press.key {
+            Key::Char('j' | '.' | '}') | Key::Down | Key::Tab => {
+                self.chosen = (from + by) % (last + 1);
+            }
+            Key::Char('k' | ',' | '{') | Key::Up | Key::BackTab => {
+                self.chosen = (from + last + 1 - by % (last + 1)) % (last + 1);
+            }
+            Key::Char('g') | Key::Home => self.chosen = 0,
+            Key::Char('G') | Key::End => self.chosen = last,
+            Key::Char(c @ '1'..='9') => {
+                let number = c as usize - '0' as usize;
+                self.count = Some((self.chosen, number));
+                if number <= capacity {
+                    self.chosen = (self.first(capacity) + number - 1).min(last);
+                }
+            }
+            Key::Char('h') | Key::Left => return Some(KeyPress::plain(Key::Escape)),
+            Key::Char('l' | 'o') | Key::Right => return Some(KeyPress::plain(Key::Enter)),
+            Key::Char('/' | 'i') => self.navigating = false,
+            Key::Char('?') => self.hints = !self.hints,
+            Key::Char(_) => {}
+            _ => return Some(press),
+        }
+        None
+    }
+
     /// Narrows the list to what the query is found in, best first.
     /// Where the list takes what is typed, and that is none of its items
     /// exactly, it is offered as itself first: an item that is only like

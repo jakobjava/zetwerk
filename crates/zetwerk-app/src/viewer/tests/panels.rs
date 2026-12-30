@@ -150,7 +150,7 @@ fn the_list_of_all_there_is_to_do_shows_every_entrys_keys_whole() {
 }
 
 #[test]
-fn a_list_wider_than_the_window_begins_in_it() {
+fn a_list_fits_the_window_below_the_bar() {
     let (mut viewer, directory) = editing(RICH);
     viewer.resize((500, 400), 1.0);
     viewer.ui = 1.6;
@@ -158,13 +158,10 @@ fn a_list_wider_than_the_window_begins_in_it() {
     viewer.arrange();
     press(&mut viewer, "g?");
     let scene = viewer.scene(&|_| false);
-    let list = scene
-        .quads
-        .iter()
-        .find(|quad| (quad.y - 100.0).abs() < 1.0)
-        .unwrap_or_else(|| panic!("the list is drawn a quarter down"));
-    assert!(list.width > 500.0, "the list is wider than the window");
-    assert!(list.x >= 0.0, "it begins at {}", list.x);
+    let list = scene.quads.last().unwrap();
+    assert!(list.y >= viewer.status_height() as f32);
+    assert!(list.x >= 0.0 && list.x + list.width <= 500.0);
+    assert!(list.height < viewer.window.1 as f32 * 0.68);
     let _ = std::fs::remove_dir_all(directory);
 }
 

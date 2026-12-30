@@ -39,6 +39,7 @@ impl Second {
         screen: MonitorHandle,
     ) -> Result<Self, String> {
         let attributes = Window::default_attributes()
+            .with_decorations(false)
             .with_title("zetwerk — the audience's view")
             .with_fullscreen(Some(Fullscreen::Borderless(Some(screen))));
         let window = Arc::new(

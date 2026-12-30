@@ -40,8 +40,11 @@ pub(super) struct Written {
 /// one that stands by itself keeps its place, its number and its label
 /// (what refers to it would have nothing to refer to otherwise, and the
 /// document would not be typeset at all).
-const REFUSED: (&str, &str) = ("$#text(fill: rgb(\"#b0503f\"))[`", "`]$");
-const REFUSED_ALONE: (&str, &str) = ("$ #text(fill: rgb(\"#b0503f\"))[`", "`] $");
+static REFUSED: std::sync::LazyLock<String> =
+    std::sync::LazyLock::new(|| format!("$#text(fill: rgb({:?}))[`", crate::ui::tokens::PAPER_RED));
+static REFUSED_ALONE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    format!("$ #text(fill: rgb({:?}))[`", crate::ui::tokens::PAPER_RED)
+});
 const ASKED: (&str, &str) = ("$#text(fill: luma(42%))[`", "`]$");
 const ASKED_ALONE: (&str, &str) = ("$ #text(fill: luma(42%))[`", "`] $");
 
@@ -182,8 +185,8 @@ fn mark(put: &mut Vec<(usize, &'static str)>, text: &str, equation: &Range<usize
     let alone = (text.starts_with("$ ") || text.starts_with("$\n"))
         && (text.ends_with(" $") || text.ends_with("\n$"));
     let (before, behind) = match (refused, alone) {
-        (true, false) => REFUSED,
-        (true, true) => REFUSED_ALONE,
+        (true, false) => (REFUSED.as_str(), "`]$"),
+        (true, true) => (REFUSED_ALONE.as_str(), "`] $"),
         (false, false) => ASKED,
         (false, true) => ASKED_ALONE,
     };

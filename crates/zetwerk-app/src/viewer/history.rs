@@ -27,6 +27,7 @@
 //!
 //! The journal keeps no times: the list cannot say when a step was made.
 
+use crate::ui::tokens as t;
 use std::ops::Range;
 
 use typst::World;
@@ -43,7 +44,7 @@ use crate::typst_text::{self, EMPTY};
 
 /// The bar at a place text went from: its colour, of the hue of what an
 /// agent changed, and its width in points.
-pub(super) const PAGE_STEP_PLACE: [u8; 4] = [0x98, 0x97, 0x1a, 0xd0];
+pub(super) const PAGE_STEP_PLACE: [u8; 4] = t::rgba(t::PAPER_GREEN, 0xd0);
 const PLACE_WIDTH: f64 = 3.0;
 
 /// How many characters of the text a step changed its line of the list

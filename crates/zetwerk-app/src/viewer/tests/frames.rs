@@ -22,7 +22,7 @@ struct Frame {
 }
 
 /// The frame around what typing goes into (see `focus`).
-const FOCUS_FRAME: [u8; 4] = [0x45, 0x85, 0x88, 0x80];
+const FOCUS_FRAME: [u8; 4] = t::rgba(t::PAPER_BLUE, 0x80);
 
 fn name_of(texture: TextureId) -> String {
     let tints = [
@@ -47,11 +47,11 @@ fn name_of(texture: TextureId) -> String {
 /// What is drawn over and beside the pages, not under the status line.
 fn frame(viewer: &mut Viewer) -> Frame {
     let scene = viewer.scene(&|_| false);
-    let height = f64::from(viewer.view.height) as f32;
+    let top = viewer.status_height() as f32;
     let quads = scene
         .quads
         .iter()
-        .filter(|quad| quad.y < height)
+        .filter(|quad| quad.y >= top && quad.y < viewer.window.1 as f32)
         .map(|quad| (name_of(quad.texture), quad))
         .filter(|(name, _)| !name.is_empty())
         .map(|(name, quad)| {
@@ -77,8 +77,8 @@ fn cursors(frame: &Frame) -> Vec<[i32; 4]> {
 /// The image the status line is drawn from.
 fn status(viewer: &mut Viewer) -> Option<TextureId> {
     let scene = viewer.scene(&|_| false);
-    let height = f64::from(viewer.view.height) as f32;
-    let below = |quad: &&Quad| quad.y >= height;
+    let top = viewer.status_height() as f32;
+    let below = |quad: &&Quad| quad.y == 0.0 && (quad.height - top).abs() < 1.0;
     scene
         .quads
         .iter()

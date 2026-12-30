@@ -10,6 +10,8 @@
 //! a plan, the time left and how far ahead or behind the talk is.
 
 use crate::chrome::typst_string as literal;
+use crate::ui::tokens as t;
+use crate::ui::tokens::BLACK as UI_BLACK;
 use std::fmt::Write as _;
 use std::sync::Arc;
 use std::time::{Instant, SystemTime};
@@ -23,9 +25,9 @@ use super::{Quad, ROW_HEIGHT, RowText, Scene, TextureId, Viewer, row_images, sol
 
 /// The colour behind the presenter's view, of the frame around the
 /// slide picked out in the overview, and around the one shown.
-const PRESENTER: [u8; 3] = [0x1d, 0x20, 0x21];
-const CHOSEN: [u8; 3] = [0xfa, 0xbd, 0x2f];
-const CURRENT: [u8; 3] = [0x83, 0xa5, 0x98];
+const PRESENTER: [u8; 3] = t::rgb(t::SIDE);
+const CHOSEN: [u8; 3] = t::rgb(t::HERE);
+const CURRENT: [u8; 3] = t::rgb(t::BLUE_WORDS);
 /// How wide a slide is in the overview, about, in logical pixels, and
 /// the room between two.
 const THUMB_WIDTH: f64 = 300.0;
@@ -284,8 +286,8 @@ impl Viewer {
         };
         let said = format!("{}  ·  {}", time_of_day(), minutes(show.began.elapsed()));
         let markup = format!(
-            "#set page(width: auto, height: auto, margin: (x: 7pt, y: 4pt), fill: rgb(\"#000000a0\"))\n\
-             #set text(font: {FONT}, size: 14pt, fill: rgb(\"{TEXT}\"))\n#{}",
+            "#set page(width: auto, height: auto, margin: (x: 7pt, y: 4pt), fill: rgb(\"{UI_BLACK}\"))\n\
+             #set text(font: {FONT:?}, size: 14pt, fill: rgb(\"{TEXT}\"))\n#{}",
             literal(&said)
         );
         let margin = 10.0 * self.scale;
@@ -335,7 +337,7 @@ impl Viewer {
         };
         let label = format!(
             "#set page(width: auto, height: auto, margin: (x: 0pt, y: 2pt), fill: none)\n\
-             #set text(font: {FONT}, size: 12pt, fill: rgb(\"{DIM}\"))\n#{}",
+             #set text(font: {FONT:?}, size: 12pt, fill: rgb(\"{DIM}\"))\n#{}",
             literal(&next_said)
         );
         let (_, label_height) = self.talk_panel(scene, has, &label, |_| (right, pad));
@@ -354,7 +356,7 @@ impl Viewer {
         let notes = deck.notes_of(page);
         let mut markup = format!(
             "#set page(width: {:.1}pt, height: {:.1}pt, margin: 0pt, fill: none)\n\
-             #set text(font: {FONT}, size: 15pt, fill: rgb(\"{TEXT}\"), hyphenate: false)\n\
+             #set text(font: {FONT:?}, size: 15pt, fill: rgb(\"{TEXT}\"), hyphenate: false)\n\
              #set par(spacing: 0.9em)\n",
             column / s,
             notes_height / s
@@ -374,7 +376,7 @@ impl Viewer {
         let foot = self.presenter_foot(deck, pages);
         let markup = format!(
             "#set page(width: {:.1}pt, height: {:.1}pt, margin: (x: {PAD}pt), fill: none)\n\
-             #set text(font: {FONT}, size: 14pt, fill: rgb(\"{TEXT}\"))\n\
+             #set text(font: {FONT:?}, size: 14pt, fill: rgb(\"{TEXT}\"))\n\
              #set align(horizon)\n{foot}",
             width / s,
             bar / s
@@ -534,6 +536,7 @@ impl Viewer {
             let (quads, _) = self.slide_in(scene, has, last, (x, y, across, down));
             scene.quads.extend(quads);
             let number = RowText {
+                spans: Vec::new(),
                 text: deck.labels.get(slide).cloned().unwrap_or_default(),
                 dim: slide != chosen,
             };

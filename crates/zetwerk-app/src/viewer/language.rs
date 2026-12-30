@@ -15,6 +15,7 @@
 //! stays where it is while the text changes under it, until the text is
 //! checked again.
 
+use crate::ui::tokens as t;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
@@ -31,8 +32,8 @@ use crate::editor;
 
 /// The line under a word no dictionary knows, and under words that do
 /// not go together. Colours are RGBA.
-pub(super) const PAGE_SPELLING: [u8; 4] = [0xcc, 0x24, 0x1d, 0xd8];
-pub(super) const PAGE_GRAMMAR: [u8; 4] = [0x45, 0x85, 0x88, 0xd8];
+pub(super) const PAGE_SPELLING: [u8; 4] = t::rgba(t::PAPER_RED, 0xd8);
+pub(super) const PAGE_GRAMMAR: [u8; 4] = t::rgba(t::PAPER_BLUE, 0xd8);
 
 /// How much more of the text than the window shows is checked with it,
 /// in bytes.

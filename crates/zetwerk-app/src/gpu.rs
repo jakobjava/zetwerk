@@ -56,11 +56,12 @@ const SHADER: &str = "
 struct VertexOut {
     @builtin(position) position: vec4f,
     @location(0) uv: vec2f,
+    @location(1) effect: vec2f,
 }
 
 @vertex
-fn vertex(@location(0) position: vec2f, @location(1) uv: vec2f) -> VertexOut {
-    return VertexOut(vec4f(position, 0.0, 1.0), uv);
+fn vertex(@location(0) position: vec2f, @location(1) uv: vec2f, @location(2) effect: vec2f) -> VertexOut {
+    return VertexOut(vec4f(position, 0.0, 1.0), uv, effect);
 }
 
 @group(0) @binding(0) var image: texture_2d<f32>;
@@ -87,7 +88,8 @@ fn inside(at: vec2f, rect: vec4f) -> bool {
 
 @fragment
 fn fragment(in: VertexOut) -> @location(0) vec4f {
-    let colour = textureSample(image, image_sampler, in.uv);
+    let colour = textureSample(image, image_sampler, in.uv) * in.effect.x;
+    if in.position.y < in.effect.y { discard; }
     if tone.counts.z < 0.5 || colour.a <= 0.0 {
         return colour;
     }
@@ -122,6 +124,7 @@ fn fragment(in: VertexOut) -> @location(0) vec4f {
 struct Vertex {
     position: [f32; 2],
     uv: [f32; 2],
+    effect: [f32; 2],
 }
 
 struct Entry {
@@ -146,6 +149,7 @@ pub struct Gpu {
     /// reads it from; and what is bound for quads that take the tone and
     /// for all others.
     paper: Paper,
+    pub(crate) effects: Vec<(std::ops::Range<usize>, f32, f32)>,
     tone: wgpu::Buffer,
     toned: wgpu::BindGroup,
     plain: wgpu::BindGroup,
@@ -209,7 +213,7 @@ impl Gpu {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: size_of::<Vertex>() as u64,
                     step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x2],
                 })],
             },
             primitive: wgpu::PrimitiveState::default(),
@@ -249,6 +253,7 @@ impl Gpu {
             texture_bytes: 0,
             frame: 0,
             paper: Paper::default(),
+            effects: Vec::new(),
             tone,
             toned,
             plain,
@@ -369,7 +374,13 @@ impl Gpu {
             let right = (quad.x + quad.width) / width * 2.0 - 1.0;
             let top = 1.0 - quad.y / height * 2.0;
             let bottom = 1.0 - (quad.y + quad.height) / height * 2.0;
+            let effect = self
+                .effects
+                .iter()
+                .find(|(range, _, _)| range.contains(&index))
+                .map_or([1.0, 0.0], |(_, opacity, clip)| [*opacity, *clip]);
             let corner = |x, y, u, v| Vertex {
+                effect,
                 position: [x, y],
                 uv: [u, v],
             };
@@ -608,6 +619,19 @@ pub fn adapter(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compositor_shader_is_valid_without_a_graphics_adapter() {
+        use wgpu::naga::{
+            front::wgsl,
+            valid::{Capabilities, ValidationFlags, Validator},
+        };
+        let shader =
+            wgsl::parse_str(SHADER).unwrap_or_else(|e| panic!("{}", e.emit_to_string(SHADER)));
+        Validator::new(ValidationFlags::all(), Capabilities::empty())
+            .validate(&shader)
+            .unwrap_or_else(|e| panic!("{e:?}"));
+    }
 
     /// A compositor without a window, or `None` on machines without any
     /// graphics adapter (where there is nothing to test).

@@ -77,7 +77,7 @@ fn what_an_input_method_composes_is_shown_and_not_typed_until_committed() {
     assert!(
         calls.iter().any(|call| matches!(call,
             Call::Area(ax, ay, _, h) if (ax - x.round()).abs() < 1.0
-                && (ay - top.round()).abs() < 1.0
+                && (ay - top.round() - f64::from(viewer.status_height())).abs() < 1.0
                 && (h - (bottom - top)).abs() < 2.0)),
         "{calls:?}"
     );

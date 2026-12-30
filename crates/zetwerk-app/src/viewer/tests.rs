@@ -157,8 +157,8 @@ fn a_scene_asks_for_missing_tiles_and_draws_held_ones() {
     let nothing = viewer.scene(&|_| false);
     // 800 px wide: two columns of 512 px tiles, two rows in view.
     assert_eq!(nothing.wanted.len(), 4);
-    // Backdrop, paper and status line have images to upload.
-    assert_eq!(nothing.images.len(), 3);
+    // Backdrop, paper, frame and status line have images to upload.
+    assert_eq!(nothing.images.len(), 4);
 
     let held: HashSet<TextureId> = nothing
         .wanted
@@ -168,12 +168,12 @@ fn a_scene_asks_for_missing_tiles_and_draws_held_ones() {
         .collect();
     let complete = viewer.scene(&|id| held.contains(&id));
     assert!(complete.wanted.is_empty() && complete.images.is_empty());
-    // Backdrop, paper, four tiles, status line.
-    assert_eq!(complete.quads.len(), 7);
+    // Backdrop, paper, four tiles, frame, status line.
+    assert_eq!(complete.quads.len(), 8);
     let last = complete.quads.last().unwrap_or_else(|| panic!("has quads"));
     assert_eq!(
         (last.x, last.y, last.width, last.height),
-        (0.0, 600.0, 800.0, 20.0)
+        (0.0, 0.0, 800.0, 34.0)
     );
 }
 
@@ -1398,7 +1398,10 @@ fn a_click_puts_the_cursor_on_the_text_under_it() {
     assert_eq!((editing.line, editing.column), (1, 7));
     // And in the source: the third row, a few cells in.
     let (gutter, cell, row_height) = viewer.source_metrics;
-    viewer.click((gutter + 7.5 * cell, 2.5 * row_height));
+    viewer.click((
+        gutter + 7.5 * cell,
+        f64::from(viewer.status_height()) + 2.5 * row_height,
+    ));
     let editing = viewer.state().editing.unwrap();
     assert_eq!((editing.line, editing.column), (3, 8));
     let _ = std::fs::remove_dir_all(directory);
@@ -2393,6 +2396,7 @@ fn pages_are_shown_as_slides_and_all_at_once() {
         pages.iter().map(|page| page.index).collect()
     };
     press(&mut viewer, "gsgs");
+    viewer.resize((1000, 680), 1.0);
     assert!(visible(&viewer).len() > 1, "one under the other");
     // One at a time, whole, wherever the cursor is.
     press(&mut viewer, ":slides<CR>");

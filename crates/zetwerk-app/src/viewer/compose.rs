@@ -126,11 +126,10 @@ impl Pending {
     }
 }
 
-/// The source pane's font and colours, for what is composed there.
-/// (The source pane is set in the window's font, see [`crate::chrome::UiFont`].)
-const SOURCE_SIZE: f64 = 10.5;
-use crate::chrome::BACKGROUND as SOURCE_PAPER;
 use crate::chrome::FOREGROUND as SOURCE_INK;
+/// The source pane's font and colours, for what is composed there.
+use crate::chrome::SOURCE_SIZE;
+use crate::ui::tokens::{self as t, BASE as SOURCE_PAPER};
 
 impl Viewer {
     /// Text came that was typed otherwise than by one key: committed by
@@ -267,7 +266,7 @@ impl Viewer {
     /// once a frame has been drawn.
     #[must_use]
     pub fn input_area(&self) -> Option<(f64, f64, f64, f64)> {
-        let (width, height) = (f64::from(self.window.0), f64::from(self.window.1));
+        let width = f64::from(self.window.0);
         let status = f64::from(self.status_height());
         let commanding = matches!(self.mode, Mode::Command(_))
             || self
@@ -275,23 +274,32 @@ impl Viewer {
                 .as_ref()
                 .is_some_and(|editor| editor.mode() == editor::Mode::Command);
         if self.picker.is_some() {
-            // The line typed into stands at the top of the list, a third
-            // of the way down.
-            return Some(((width / 3.0).round(), (height / 4.0).round(), 1.0, status));
+            let inset = (t::PANE_GAP + t::PANE_PAD) * self.scale;
+            return Some((
+                inset + 8.0 * self.scale,
+                status + inset,
+                1.0,
+                t::PANE_HEAD * self.scale,
+            ));
         }
         if commanding {
             // Behind what is typed on the status line; its characters
             // are about six tenths of the line high.
             let typed = self.command_typed().chars().count() as f64;
-            let x = (8.0 + 70.0 + typed * 6.0) * self.scale;
-            return Some((x.min(width - 1.0), height - status, 1.0, status));
+            let x = (t::BAR_GAP * 2.0 + t::COMMAND_LABEL + typed * t::TYPE_LINE * 0.6) * self.scale;
+            return Some((x.min(width - 1.0), 0.0, 1.0, status));
         }
         let at = match self.shown_panes() {
             Panes::Page => self.cursor_at.or(self.caret_at),
             Panes::Split | Panes::Source => self.caret_at.or(self.cursor_at),
         }?;
         let (x, top, bottom) = at;
-        Some((x.round(), top.round(), 1.0, (bottom - top).max(1.0).round()))
+        Some((
+            x.round(),
+            status + top.round(),
+            1.0,
+            (bottom - top).max(1.0).round(),
+        ))
     }
 
     /// What is typed on the command line.
@@ -506,7 +514,7 @@ impl Viewer {
         }
         if let Some(at) = self.caret_at {
             let style = InPlace {
-                family: Some(crate::chrome::FONT.family()),
+                family: Some(crate::ui::tokens::MONO),
                 size: SOURCE_SIZE,
                 weight: 400,
                 italic: false,

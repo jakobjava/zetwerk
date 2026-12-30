@@ -9,6 +9,7 @@
 //! is shown typeset in place by the preview of proposals (see
 //! [`super::super::notes`]), which this leaves to it.
 
+use crate::ui::tokens as t;
 use std::fmt::Write as _;
 
 use typst::layout::Rect;
@@ -22,12 +23,12 @@ use crate::editor;
 
 /// The marks of suggestions by kind: faint over the text, and a line
 /// under it; stronger for the one under the cursor.
-const REPLACE: [u8; 3] = [0xd7, 0x99, 0x21];
-const INSERT: [u8; 3] = [0x79, 0x74, 0x0e];
-const DELETE: [u8; 3] = [0xcc, 0x24, 0x1d];
-const MOVE: [u8; 3] = [0xb1, 0x62, 0x86];
-const REMARK: [u8; 3] = [0x45, 0x85, 0x88];
-const PUT_ASIDE: [u8; 3] = [0x92, 0x83, 0x74];
+const REPLACE: [u8; 3] = t::rgb(t::PAPER_YELLOW);
+const INSERT: [u8; 3] = t::rgb(t::PAPER_GREEN);
+const DELETE: [u8; 3] = t::rgb(t::PAPER_RED);
+const MOVE: [u8; 3] = t::rgb(t::PAPER_PURPLE);
+const REMARK: [u8; 3] = t::rgb(t::PAPER_BLUE);
+const PUT_ASIDE: [u8; 3] = t::rgb(t::PAPER_GREY);
 /// How strongly a mark is laid over the text, and its line, for the
 /// others and for the one under the cursor.
 const FILL: u8 = 0x2a;
@@ -201,7 +202,7 @@ fn slip_markup(
     }
     format!(
         "#set page(width: auto, height: auto, margin: 0pt, fill: none)\n\
-         #set text(font: {FONT}, size: 8.5pt, fill: rgb(\"{FOREGROUND}\"), ligatures: false, hyphenate: false)\n\
+         #set text(font: {FONT:?}, size: 8.5pt, fill: rgb(\"{FOREGROUND}\"), ligatures: false, hyphenate: false)\n\
          #block(fill: rgb(\"{BACKGROUND}\"), stroke: (left: 2.5pt + rgb(\"{stripe}\")), inset: (left: 8pt, rest: 6pt), radius: (right: 2pt), \
          stack(\n  spacing: 5pt,\n  text(fill: rgb(\"{ACCENT}\"), {}),\n{stacked}  text(fill: rgb(\"{DIM}\"), {}),\n  text(fill: rgb(\"{DIM}\"), size: 7.5pt, {}),\n))",
         literal(title),

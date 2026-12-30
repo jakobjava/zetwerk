@@ -21,6 +21,7 @@ mod deck;
 pub mod export;
 mod far;
 mod figures;
+mod filter;
 mod find;
 mod focus;
 mod handout;
@@ -29,10 +30,12 @@ mod hints;
 mod history;
 mod import_offer;
 mod inplace;
+mod interaction;
 mod jump;
 mod keymap;
 mod language;
 mod latex;
+mod layer;
 mod local;
 mod manager;
 mod margin;
@@ -72,6 +75,7 @@ mod waiting;
 mod wheel;
 mod written;
 
+use crate::ui::tokens as t;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
@@ -107,9 +111,9 @@ use crate::keys::{Key, KeyPress};
 use crate::view::{Layout, MAX_ZOOM, MIN_ZOOM, Viewport};
 
 /// The colour around the pages.
-const BACKDROP: [u8; 3] = [0x1d, 0x20, 0x21];
+const BACKDROP: [u8; 3] = t::rgb(t::BASE);
 /// What a page looks like before its tiles have been rasterized.
-const PAPER: [u8; 3] = [0xff, 0xff, 0xff];
+const PAPER: [u8; 3] = t::rgb(t::PAPER);
 
 /// How far `j` and `k` scroll, in logical pixels.
 const LINE_SCROLL: f64 = 60.0;
@@ -118,20 +122,20 @@ const PAGE_OVERLAP: f64 = 40.0;
 /// Zoom change per `+` or `-`.
 const ZOOM_STEP: f64 = 1.25;
 /// Distance of overlay panels from the window edge, in logical pixels.
-const PANEL_MARGIN: f64 = 12.0;
+const PANEL_MARGIN: f64 = t::PANEL_AWAY;
 
 /// The colour behind the source text.
-const PANE: [u8; 3] = [0x28, 0x28, 0x28];
+const PANE: [u8; 3] = t::rgb(t::BASE);
 /// The colour behind selected source text.
-const SELECTION: [u8; 3] = [0x50, 0x49, 0x45];
+const SELECTION: [u8; 3] = t::mix(t::BASE, t::HERE, 30);
 /// The colour of the cursor.
-const CURSOR: [u8; 3] = [0x7c, 0x6f, 0x64];
+const CURSOR: [u8; 3] = t::rgb(t::HERE);
 /// The cursor on a page: a dark block over the character it is on, and
 /// in insert mode a bar before it. Colours are RGBA.
-const PAGE_CURSOR: [u8; 4] = [0x28, 0x28, 0x28, 0x66];
-const PAGE_BAR: [u8; 4] = [0x28, 0x28, 0x28, 0xff];
+const PAGE_CURSOR: [u8; 4] = t::rgba(t::INK, 0x66);
+const PAGE_BAR: [u8; 4] = t::rgba(t::INK, 255);
 /// The colour laid over selected text on a page.
-const PAGE_SELECTION: [u8; 4] = [0x45, 0x85, 0x88, 0x55];
+const PAGE_SELECTION: [u8; 4] = t::PAPER_SELECTION;
 /// How many rows stay visible beyond the cursor when the source scrolls.
 const SCROLL_MARGIN: usize = 3;
 /// How near the bottom of the view the top of the cursor may be put by
@@ -140,15 +144,15 @@ const SCROLL_MARGIN: usize = 3;
 const LANDED_MARGIN: f64 = 16.0;
 /// A change an agent proposes, in the source and on the page; one whose
 /// text has changed since; and what an agent changed last.
-const PROPOSAL: [u8; 3] = [0x5c, 0x4a, 0x14];
-const PAGE_PROPOSAL: [u8; 4] = [0xd7, 0x99, 0x21, 0x60];
-const STALE_PROPOSAL: [u8; 3] = [0x5c, 0x26, 0x22];
-const PAGE_STALE_PROPOSAL: [u8; 4] = [0xcc, 0x24, 0x1d, 0x45];
-const AGENT_MARK: [u8; 3] = [0x3c, 0x42, 0x1c];
+const PROPOSAL: [u8; 3] = t::mix(t::BASE, t::YELLOW, 30);
+const PAGE_PROPOSAL: [u8; 4] = t::rgba(t::PAPER_YELLOW, 0x60);
+const STALE_PROPOSAL: [u8; 3] = t::mix(t::BASE, t::RED, 30);
+const PAGE_STALE_PROPOSAL: [u8; 4] = t::rgba(t::PAPER_RED, 0x45);
+const AGENT_MARK: [u8; 3] = t::mix(t::BASE, t::GREEN, 30);
 /// What the compiler complains about, in the source.
-const ERROR_MARK: [u8; 3] = [0x6b, 0x1f, 0x1b];
-const WARNING_MARK: [u8; 3] = [0x5a, 0x45, 0x10];
-const PAGE_AGENT_MARK: [u8; 4] = [0x98, 0x97, 0x1a, 0x50];
+const ERROR_MARK: [u8; 3] = t::mix(t::BASE, t::RED, 30);
+const WARNING_MARK: [u8; 3] = t::mix(t::BASE, t::YELLOW, 30);
+const PAGE_AGENT_MARK: [u8; 4] = t::rgba(t::PAPER_GREEN, 0x50);
 /// How many lines of what goes and of what comes the panel of a proposal
 /// shows, and how many characters of each.
 const PROPOSAL_LINES: usize = 8;
@@ -156,7 +160,7 @@ const PROPOSAL_COLUMNS: usize = 90;
 /// The lens: its edge, how many rows and cells of source it shows at
 /// most, how many cells wide it is at least, and its padding and its
 /// distance from the cursor's line in points.
-const LENS_EDGE: [u8; 3] = [0x66, 0x5c, 0x54];
+const LENS_EDGE: [u8; 3] = t::rgb(t::EDGE);
 const LENS_ROWS: usize = 7;
 const LENS_COLUMNS: usize = 72;
 const LENS_MIN_CELLS: f64 = 12.0;
@@ -555,6 +559,7 @@ pub struct State {
 /// What to draw, and what is still missing to draw it properly.
 #[derive(Default)]
 pub struct Scene {
+    pub(crate) ui: crate::ui::motion::Layout,
     /// Images the compositor does not hold yet. Upload before drawing.
     pub images: Vec<Image>,
     pub quads: Vec<Quad>,
@@ -817,6 +822,8 @@ impl Rows for PageRows<'_> {
 )]
 pub struct Viewer {
     chrome: Chrome,
+    layer: layer::Layer,
+    interaction: interaction::Interaction,
     /// The equation that is shown as it is written, if one is (see
     /// `written`).
     written: Option<written::Written>,
@@ -943,6 +950,7 @@ pub struct Viewer {
     layout: Layout,
     view: Viewport,
     window: (u32, u32),
+    seam: f64,
     /// Pixels per point of everything that is not a page: the status
     /// line, the lists, the source. It is `display` times `ui`.
     scale: f64,
@@ -1066,6 +1074,8 @@ impl Viewer {
         );
         let mut viewer = Self {
             chrome: Chrome::new(env)?,
+            layer: layer::Layer::default(),
+            interaction: interaction::Interaction::default(),
             written: None,
             written_tried: None,
             written_too: Vec::new(),
@@ -1126,6 +1136,7 @@ impl Viewer {
                 height: 1,
             },
             window: (1, 1),
+            seam: 0.5,
             scale: 1.0,
             display: 1.0,
             ui: 1.0,
@@ -1499,24 +1510,70 @@ impl Viewer {
         }
     }
 
+    fn frame(&self) -> crate::ui::frame::Frame {
+        let split = self.grid.is_none()
+            && self.editor.is_some()
+            && (self.ai_visible() || self.shown_panes() == Panes::Split);
+        crate::ui::frame::Frame {
+            size: self.window,
+            top: self.status_height(),
+            lifted: self.layer_open() || self.is_picking() || self.is_setting(),
+            scale: self.scale,
+            split: split.then(|| (f64::from(self.window.0) * self.seam).round() as u32),
+        }
+    }
+
     fn split(&self) -> (u32, u32, u32) {
         let width = self.window.0;
-        // With the AI pane: the page, and the pane at the right of it.
-        let ai = self.ai_width();
-        if ai > 0 {
-            return (0, 0, width - ai);
+        let frame = self.frame();
+        if frame.split.is_some() {
+            let (left, gap) = frame.seam();
+            if self.ai_visible() {
+                return (0, gap, left.saturating_sub(gap));
+            }
+            return (left, left + gap, width.saturating_sub(left + 2 * gap));
         }
-        match (&self.editor, self.shown_panes()) {
-            (None, _) | (_, Panes::Page) => (0, 0, width),
-            (_, Panes::Source) => (width, width, 0),
-            (_, Panes::Split) => (width / 2, width / 2, width - width / 2),
+        if self.editor.is_some() && self.shown_panes() == Panes::Source {
+            (width, width, 0)
+        } else {
+            (0, 0, width)
         }
+    }
+
+    /// Keep all editing coordinates local to the sheets, including IME,
+    /// pointer selection, zoom anchors and the colour map for reading modes.
+    fn content_point(&self, at: (f64, f64)) -> (f64, f64) {
+        if self.is_presenting() {
+            at
+        } else {
+            (at.0, at.1 - f64::from(self.status_height()))
+        }
+    }
+
+    fn window_scene(&self, mut scene: Scene) -> Scene {
+        let dy = self.status_height() as f32;
+        for quad in &mut scene.quads {
+            quad.y += dy;
+        }
+        for rect in scene
+            .paper
+            .pages
+            .iter_mut()
+            .chain(&mut scene.paper.pictures)
+        {
+            rect[1] += dy;
+        }
+        scene
     }
 
     /// Sizes the page view for the panes shown.
     fn arrange(&mut self) {
         self.view.width = self.split().2.max(1);
-        self.view.height = self.window.1.saturating_sub(self.status_height()).max(1);
+        self.view.height = self
+            .window
+            .1
+            .saturating_sub(self.status_height() + self.frame().gap())
+            .max(1);
         self.relayout();
     }
 
@@ -1940,6 +1997,9 @@ impl Viewer {
     /// takes the rest of a command shown faint.
     fn plain_key(&mut self, press: KeyPress) {
         self.report_reached(press);
+        if self.layer_key(press) {
+            return;
+        }
         // The AI pane first, while it is in front: what is typed into its
         // line is its own, every letter of it (`p` too, which would paste).
         if self.ai_pane_key(press) {
@@ -2344,7 +2404,7 @@ impl Viewer {
     #[allow(clippy::too_many_lines, reason = "a line for every command")]
     fn execute(&mut self, command: &str) {
         self.settings_before(command);
-        if self.start_command(command) {
+        if self.navigation_command(command) || self.start_command(command) {
             return;
         }
         if self.packages_command(command)
@@ -2566,8 +2626,9 @@ impl Viewer {
         self.changes_frame();
         if self.grid.is_some() {
             self.grid_scene(&mut scene, has);
+            self.frame().paint(&mut scene, has);
             self.status_line(&mut scene, has);
-            return scene;
+            return self.window_scene(scene);
         }
         self.pages(&mut scene, has);
         self.forget_far_pages();
@@ -2577,6 +2638,14 @@ impl Viewer {
         self.source_pane(&mut scene, has);
         self.ai_pane(&mut scene, has);
         self.composed_overlays(&mut scene, has);
+        if self.frame().lifted {
+            self.assist_panels(&mut scene, has);
+            self.settings_panel(&mut scene, has);
+            self.navigation(&mut scene, has);
+            self.row_feedback(&mut scene, has);
+            return self.window_scene(scene);
+        }
+        self.frame().paint(&mut scene, has);
         self.status_line(&mut scene, has);
         if self.performance_panel {
             self.performance(&mut scene, has);
@@ -2586,11 +2655,10 @@ impl Viewer {
         self.review_panels(&mut scene, has);
         self.hints(&mut scene, has);
         self.assist_panels(&mut scene, has);
-        self.settings_panel(&mut scene, has);
         self.margin_panel(&mut scene, has);
         self.changes_panels(&mut scene, has);
         self.refused_panel(&mut scene, has);
-        scene
+        self.window_scene(scene)
     }
 
     fn pages(&mut self, scene: &mut Scene, has: &dyn Fn(TextureId) -> bool) {
@@ -2985,6 +3053,7 @@ impl Viewer {
                 .replace('\t', &" ".repeat(editor::TAB_CELLS));
             if !body.is_empty() {
                 let body = RowText {
+                    spans: Vec::new(),
                     text: body,
                     dim: false,
                 };
@@ -3023,7 +3092,7 @@ impl Viewer {
     /// one row, so one small image is made; moving the cursor, scrolling
     /// and selecting make none.
     fn source_pane(&mut self, scene: &mut Scene, has: &dyn Fn(TextureId) -> bool) {
-        let width = self.split().0;
+        let (width, inset) = (self.split().0, f64::from(self.frame().gap()));
         let scale = self.scale;
         let height = f64::from(self.window.1.saturating_sub(self.status_height()));
         let marked = self.source_marks();
@@ -3039,7 +3108,7 @@ impl Viewer {
 
         let lines = editor.text().matches('\n').count().max(1);
         let digits = lines.to_string().len().max(3);
-        let gutter = (digits + 2) as f64 * cell;
+        let gutter = inset + (digits + 2) as f64 * cell;
         let columns = ((f64::from(width) - gutter - cell) / cell).floor().max(8.0) as usize;
         let visible = (height / row_height).floor().max(1.0) as usize;
         self.source_size = (columns, visible);
@@ -3106,8 +3175,9 @@ impl Viewer {
             }
             if row.first {
                 let number = (row.line + 1).to_string();
-                let x = (digits - number.len().min(digits)) as f64 * cell + cell / 2.0;
+                let x = inset + (digits - number.len().min(digits)) as f64 * cell + cell / 2.0;
                 let number = RowText {
+                    spans: Vec::new(),
                     text: number,
                     dim: true,
                 };
@@ -3116,34 +3186,83 @@ impl Viewer {
             let content = &text[row.range.clone()];
             let body = content.trim_start_matches([' ', '\t']);
             let indent = editor::cells(&content[..content.len() - body.len()]);
-            let body = body
-                .trim_end()
-                .replace('\t', &" ".repeat(editor::TAB_CELLS));
-            if !body.is_empty() {
+            let start = row.range.end - body.len();
+            let end = start + body.trim_end().len();
+            if end > start {
                 let x = gutter + indent as f64 * cell;
-                let body = RowText {
-                    text: body,
-                    dim: false,
-                };
+                let body = crate::ui::source::row(editor.source(), start..end);
                 texts.push((body, (x, y)));
             }
         }
         row_images(&mut self.chrome, scene, has, &texts, scale);
     }
 
-    fn status_line(&mut self, scene: &mut Scene, has: &dyn Fn(TextureId) -> bool) {
+    fn status_facts(&mut self, state: &State) -> String {
         let said_of_compiling = self.said_of_compiling();
         let changes = self.changes_status();
+        let editing = state.editing.as_ref();
+        let progress = said_of_compiling.unwrap_or_default();
+        let place = editing.map_or_else(String::new, |editing| {
+            let recording = editing
+                .recording
+                .map_or_else(String::new, |register| format!("recording @{register}  "));
+            format!("{recording}{}:{}  ", editing.line, editing.column)
+        });
+        // 100 % is the size at which a point is 1/72 inch on a 96 dpi
+        // display, scaled like everything else on a high-density one.
+        let percent = state.zoom / (self.display * 96.0 / 72.0) * 100.0;
+        let proposals = match self.proposals.len() + self.proposals_elsewhere.len() {
+            0 => String::new(),
+            1 => "1 proposal ]p  ".to_owned(),
+            count => format!("{count} proposals ]p  "),
+        };
+        let notes = self.notes_status();
+        let agent = self.agents_status();
+        let pages = if state.pages > 1 {
+            format!("{} / {}  ", state.page, state.pages)
+        } else {
+            String::new()
+        };
+        let zoom = if (percent - 100.0).abs() < 0.5 || self.shown_panes() == Panes::Source {
+            String::new()
+        } else {
+            format!("{percent:.0} %")
+        };
+        let right = format!("{agent}{proposals}{notes}{progress}{place}{pages}{zoom}");
+        let right = format!("{}{right}", self.search_count());
+        let right = format!("{changes}{right}");
+        let right = format!("{}{right}", self.tutor_status());
+        // Preserve the file name and mode when the window is narrow.
+        let width = f64::from(self.window.0) / self.scale;
+        let mut budget = ((width - 210.0) / 7.0) as usize;
+        right
+            .split("  ")
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .filter(|s| {
+                let cost = s.chars().count() + 3;
+                if cost > budget {
+                    return false;
+                }
+                budget -= cost;
+                true
+            })
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+
+    fn status_line(&mut self, scene: &mut Scene, has: &dyn Fn(TextureId) -> bool) {
         let state = self.state();
+        let right = self.status_facts(&state);
         let editing = state.editing.as_ref();
         let replacing = editing.is_some_and(|editing| editing.replacing);
         let mode = match (&self.mode, editing.map(|editing| editing.mode)) {
-            (_, Some(editor::Mode::Insert)) if replacing => "REPLACE",
-            (_, Some(editor::Mode::Insert)) => "INSERT",
-            (_, Some(editor::Mode::Visual)) => "VISUAL",
-            (_, Some(editor::Mode::VisualLine)) => "V-LINE",
-            (_, Some(editor::Mode::Command)) | (Mode::Command(_), None) => "COMMAND",
-            _ => "NORMAL",
+            (_, Some(editor::Mode::Insert)) if replacing => "Replace",
+            (_, Some(editor::Mode::Insert)) => "Insert",
+            (_, Some(editor::Mode::Visual)) => "Visual",
+            (_, Some(editor::Mode::VisualLine)) => "Visual line",
+            (_, Some(editor::Mode::Command)) | (Mode::Command(_), None) => "Command",
+            _ => "Normal",
         };
         let typed = editing.and_then(|editing| Some((editing.prompt, editing.command.as_ref()?)));
         let command = match (&self.mode, typed) {
@@ -3188,51 +3307,27 @@ impl Viewer {
             (None, None, Some(problem)) => (problem.as_str(), true),
             (None, None, None) => (name.as_str(), false),
         };
-        // Only while the pages are behind the text: where they show what
-        // was typed (worked out, or a part typeset by itself), the word
-        // would come and go with every key, and all beside it with it.
-        let shown = self.is_predicted() || self.document_revision == Some(self.revision);
-        let progress = if self.is_compiled() || shown {
-            ""
-        } else {
-            "compiling  "
-        };
-        let progress = said_of_compiling.unwrap_or_else(|| progress.to_owned());
-        let place = editing.map_or_else(String::new, |editing| {
-            let recording = editing
-                .recording
-                .map_or_else(String::new, |register| format!("recording @{register}  "));
-            format!("{recording}{}:{}  ", editing.line, editing.column)
-        });
-        // 100 % is the size at which a point is 1/72 inch on a 96 dpi
-        // display, scaled like everything else on a high-density one.
-        let percent = state.zoom / (self.display * 96.0 / 72.0) * 100.0;
-        let proposals = match self.proposals.len() + self.proposals_elsewhere.len() {
-            0 => String::new(),
-            1 => "1 proposal ]p  ".to_owned(),
-            count => format!("{count} proposals ]p  "),
-        };
-        let notes = self.notes_status();
-        let agent = self.agents_status();
-        let right = format!(
-            "{agent}{proposals}{notes}{progress}{place}{}/{}  {percent:.0}%",
-            state.page, state.pages
-        );
-        let right = format!("{}{right}", self.search_count());
-        let right = format!("{changes}{right}");
-        let right = format!("{}{right}", self.tutor_status());
+        let path = self.layer_title();
         let status = Status {
             mode,
-            left,
+            left: path.as_deref().unwrap_or(left),
             right: &right,
-            alert,
+            alert: alert && path.is_none(),
         };
         let markup = chrome::status_markup(&status, f64::from(self.window.0) / self.scale);
-        let y = f64::from(self.window.1) - f64::from(self.status_height());
+        let y = -f64::from(self.status_height());
         let Some(y) = self.zen_status(y, command.is_some() || self.message.is_some()) else {
             return;
         };
-        self.panel(scene, has, &markup, |_| (0.0, y));
+        if self.status_hidden() {
+            solid(
+                scene,
+                has,
+                t::rgb(t::SIDE),
+                (0.0, y, f64::from(self.window.0), t::BAR * self.scale),
+            );
+        }
+        self.render_panel(scene, has, &markup, None, |_| (0.0, y));
     }
 
     /// The file's name as the status line shows it, `modified` or not.
@@ -3372,14 +3467,63 @@ impl Viewer {
         markup: &str,
         position: impl FnOnce((f64, f64)) -> (f64, f64),
     ) {
+        self.render_panel(
+            scene,
+            has,
+            markup,
+            Some(crate::ui::frame::Elevation::Float),
+            position,
+        );
+    }
+
+    fn card(&mut self, scene: &mut Scene, has: &dyn Fn(TextureId) -> bool, markup: &str) {
+        let margin = t::PANE_GAP * self.scale;
+        self.render_panel(
+            scene,
+            has,
+            markup,
+            Some(crate::ui::frame::Elevation::Card),
+            |_| (margin, margin),
+        );
+    }
+
+    fn render_panel(
+        &mut self,
+        scene: &mut Scene,
+        has: &dyn Fn(TextureId) -> bool,
+        markup: &str,
+        elevation: Option<crate::ui::frame::Elevation>,
+        position: impl FnOnce((f64, f64)) -> (f64, f64),
+    ) {
+        let card = matches!(elevation, Some(crate::ui::frame::Elevation::Card));
         let Some(image) = self.chrome.render(markup, self.scale) else {
+            if card {
+                self.frame().paint(scene, has);
+                self.status_line(scene, has);
+            }
             return;
         };
         let (width, height) = (image.pixmap.width(), image.pixmap.height());
+        if card {
+            self.layer_ground(
+                scene,
+                has,
+                f64::from(height) + 2.0 * t::PANE_GAP * self.scale,
+            );
+            self.status_line(scene, has);
+            scene.ui.card = Some((
+                scene.quads.len(),
+                (f64::from(height) + 2.0 * t::PANE_GAP * self.scale).round() as f32,
+            ));
+        }
         let (x, y) = position((f64::from(width), f64::from(height)));
         let placed = (x.round(), y.round(), f64::from(width), f64::from(height));
-        self.pointer.placed = Some(placed);
-        self.pointer.panels.push(placed);
+        let first = scene.quads.len();
+        if let Some(shadow) = elevation {
+            shadow.paint(scene, has, self.scale, placed);
+            self.pointer.placed = Some(placed);
+            self.pointer.panels.push(placed);
+        }
         scene.quads.push(Quad {
             texture: image.id,
             x: x.round() as f32,
@@ -3389,6 +3533,9 @@ impl Viewer {
         });
         if !has(image.id) {
             scene.images.push(image);
+        }
+        if matches!(elevation, Some(crate::ui::frame::Elevation::Float)) {
+            scene.ui.floats.push(first..scene.quads.len());
         }
     }
 }

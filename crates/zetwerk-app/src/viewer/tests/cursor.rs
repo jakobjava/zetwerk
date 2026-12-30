@@ -99,10 +99,10 @@ fn counts_count_what_the_page_shows() {
     }
     let places = [" *two", " $", "+", "beta", " $", "wo*", "One"];
     assert_eq!(seen, places.map(|needle| at(&viewer, needle)));
-    // `l` ends with the paragraph; the space key goes on.
+    // `l` ends with the paragraph; a counted space still goes on.
     press(&mut viewer, "99l");
     assert_eq!(cursor(&viewer), at(&viewer, ".\n\nNext"));
-    press(&mut viewer, "<Space>");
+    press(&mut viewer, "1<Space>");
     assert_eq!(cursor(&viewer), at(&viewer, "Next"));
     press(&mut viewer, "<BS>");
     assert_eq!(cursor(&viewer), at(&viewer, ".\n\nNext"));

@@ -708,7 +708,7 @@ impl Viewer {
         }
         format!(
             "#set page(width: auto, height: auto, margin: 8pt, fill: rgb(\"{BACKGROUND}\"))\n\
-             #set text(font: {FONT}, size: 8.5pt, fill: rgb(\"{FOREGROUND}\"), ligatures: false, hyphenate: false)\n\
+             #set text(font: {FONT:?}, size: 8.5pt, fill: rgb(\"{FOREGROUND}\"), ligatures: false, hyphenate: false)\n\
              #stack(\n  spacing: 5pt,\n  text(fill: rgb(\"{ACCENT}\"), {}),\n{body}  line(length: 100%, stroke: 0.5pt + rgb(\"{DIM}\")),\n{lines}  block(width: {}em, text(fill: rgb(\"{DIM}\"), size: 7.5pt, {})),\n)",
             literal(&title),
             COLUMNS * 6 / 10,

@@ -1,42 +1,75 @@
-# Everything a change has to pass: formatting, lints, all tests.
-# The same as ./scripts/check.sh on a developer's machine.
+# The gate is shared with local development. Only a matching tag can publish.
 name: check
+on: [push, pull_request]
 
-# On main only: page-surface is pushed with it, the same commit. A run
-# under way is let finish when the next push comes (of several that
-# wait, GitHub keeps the newest): pushes come faster than a run takes.
-on:
-  push:
-    branches: [main]
-  pull_request:
+permissions:
+  contents: read
 
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: false
 
-# Without what a debugger needs, and without what makes the next build
-# of the same tree faster: with them a build of Typst and of the tests
-# fills the runner's disk (the first run ended in "No space left on
-# device").
 env:
   CARGO_INCREMENTAL: 0
   CARGO_PROFILE_DEV_DEBUG: 0
   CARGO_TERM_COLOR: always
+  RUSTUP_TOOLCHAIN: 1.100.0
 
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      # The toolchain the lints are kept clean with: a newer one may
-      # bring lints of its own.
-      - uses: dtolnay/rust-toolchain@master
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          toolchain: 1.99.1
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
-      # No window is opened and no system library is needed: the tests
-      # drive the viewer without one, with the fonts Typst ships. The
-      # comparisons with Neovim are skipped where it is not installed.
+          persist-credentials: false
+      - run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy,rustfmt
+      - name: Prepare the Neovim reference editor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          asset=nvim-linux-x86_64.tar.gz
+          release=$(gh api repos/neovim/neovim/releases/tags/v0.12.7)
+          digest=$(jq -er --arg asset "$asset" '.assets[] | select(.name == $asset) | .digest | sub("^sha256:"; "")' <<<"$release")
+          curl --fail --location --retry 3 -o "$asset" "https://github.com/neovim/neovim/releases/download/v0.12.7/$asset"
+          echo "$digest  $asset" | sha256sum --check
+          tar -xzf "$asset"
+          echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
+      - run: cargo fetch --locked --target x86_64-unknown-linux-gnu
       - run: ./scripts/check.sh
+
+  arch:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Build and test the tagged tree in Arch
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["workspace"]["package"]["version"])')
+          test "$GITHUB_REF_NAME" = "v$version"
+          mkdir dist
+          git archive --prefix=zetwerk/ --format=tar.gz -o dist/zetwerk.tar.gz HEAD
+          cp packaging/arch/PKGBUILD dist/
+          digest=$(sha256sum dist/zetwerk.tar.gz | cut -d' ' -f1)
+          docker run --rm -v "$PWD/dist:/package" -e ZETWERK_RELEASE="$version" \
+            -e ZETWERK_SOURCE_SHA256="$digest" archlinux:base-devel bash -euc '
+            pacman -Syu --noconfirm --needed rust git
+            useradd -m builder
+            cd /package
+            chown -R builder .
+            runuser -u builder -- env ZETWERK_RELEASE="$ZETWERK_RELEASE" \
+              ZETWERK_SOURCE_SHA256="$ZETWERK_SOURCE_SHA256" makepkg --cleanbuild --clean
+          '
+          cd dist
+          sha256sum *.pkg.tar.zst > SHA256SUMS
+      - name: Publish the tested package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes dist/*.pkg.tar.zst dist/SHA256SUMS

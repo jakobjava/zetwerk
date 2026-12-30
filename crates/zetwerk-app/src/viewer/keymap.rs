@@ -246,7 +246,8 @@ impl Viewer {
         if self.report_key(press) {
             return;
         }
-        let plain = self.keymap.is_empty()
+        let plain = self.layer_open()
+            || self.keymap.is_empty()
             || self.is_picking()
             || self.is_reviewing()
             || self.is_grid()
@@ -268,6 +269,7 @@ impl Viewer {
             }
             self.note_typed();
         }
+        self.layer_return(press.key == crate::keys::Key::Escape);
         self.hints_keyed();
         self.report_keyed();
         self.tutor_keyed();

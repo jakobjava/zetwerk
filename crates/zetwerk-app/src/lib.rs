@@ -23,6 +23,7 @@ pub mod settings;
 pub mod style_text;
 pub mod table_text;
 pub mod typst_text;
+mod ui;
 pub mod view;
 pub mod viewer;
 pub mod watch;

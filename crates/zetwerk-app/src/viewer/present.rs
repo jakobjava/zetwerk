@@ -53,6 +53,7 @@
 //!   state directory, beside the journal; `:present times` lists the
 //!   last rehearsal again.
 
+use crate::ui::tokens as t;
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -77,8 +78,8 @@ const WHEEL_STEP: f64 = 50.0;
 /// The most planned tiles kept before they are planned anew.
 const PLANNED_KEPT: usize = 256;
 /// What the screen is blanked with.
-pub(super) const BLACK: [u8; 3] = [0, 0, 0];
-pub(super) const WHITE: [u8; 3] = [0xff, 0xff, 0xff];
+pub(super) const BLACK: [u8; 3] = t::rgb(t::BLACK);
+pub(super) const WHITE: [u8; 3] = t::rgb(t::PAPER);
 
 /// What the user's settings say about talks (`[present]` in the
 /// settings).

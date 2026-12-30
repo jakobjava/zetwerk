@@ -17,75 +17,12 @@ use zetwerk_typst::{Environment, PageMap, Project};
 
 use crate::gpu::TextureId;
 
-/// Height of the status line in points (one point is one logical pixel).
-pub const STATUS_HEIGHT: f64 = 20.0;
-
-/// Height of a row of the source pane in points.
-pub const ROW_HEIGHT: f64 = 17.0;
-/// Size of the source pane's text in points.
-pub const SOURCE_SIZE: f64 = 10.5;
-
-pub const BACKGROUND: &str = "#282828";
-pub const FOREGROUND: &str = "#ebdbb2";
-pub const DIM: &str = "#928374";
-pub const ACCENT: &str = "#fabd2f";
-pub const ALERT: &str = "#fb4934";
-pub const ADDED: &str = "#b8bb26";
-pub const CHOSEN: &str = "#504945";
-/// The font of the window's own text, as a Typst value (see [`UiFont`]).
-pub const FONT: UiFont = UiFont;
-
-/// What every piece of chrome is set in: the system's monospaced font
-/// (what fontconfig gives for `monospace`), then the one Typst carries,
-/// for a system without fontconfig or a font Typst cannot read. Written
-/// into markup it is the list of both, `("Libertinus Mono", "DejaVu
-/// Sans Mono")`; it is looked up once, as the window starts.
-#[derive(Debug, Clone, Copy)]
-pub struct UiFont;
-
-/// The font Typst carries, for where the system's is not to be had.
-const CARRIED_FONT: &str = "DejaVu Sans Mono";
-
-impl UiFont {
-    /// The family of the system's monospaced font, or the carried one.
-    #[must_use]
-    pub fn family(self) -> &'static str {
-        static FAMILY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        FAMILY.get_or_init(|| system_monospace().unwrap_or_else(|| CARRIED_FONT.to_owned()))
-    }
-}
-
-impl std::fmt::Display for UiFont {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let family = self.family();
-        if family == CARRIED_FONT {
-            write!(f, "{}", typst_string(family))
-        } else {
-            write!(
-                f,
-                "({}, {})",
-                typst_string(family),
-                typst_string(CARRIED_FONT)
-            )
-        }
-    }
-}
-
-/// The family fontconfig gives for `monospace`. Tests keep to the
-/// carried font, so that what they measure is the same on every machine.
-fn system_monospace() -> Option<String> {
-    if cfg!(test) {
-        return None;
-    }
-    let output = std::process::Command::new("fc-match")
-        .args(["--format=%{family[0]}", "monospace"])
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    let family = String::from_utf8(output.stdout).ok()?;
-    let family = family.trim();
-    (output.status.success() && !family.is_empty()).then(|| family.to_owned())
-}
+use crate::ui::tokens::{self as t, BAR_GAP, BODY, COMMAND_LABEL, MONO, SMALL, TYPE_LINE};
+pub use crate::ui::tokens::{
+    BAR as STATUS_HEIGHT, BLUE_WORDS as ACCENT, CODE as SOURCE_SIZE, CODE_ROW as ROW_HEIGHT,
+    FLOAT as BACKGROUND, GREEN as ADDED, PICKED as CHOSEN, QUIET as DIM, RED_WORDS as ALERT,
+    SANS as FONT, TEXT as FOREGROUND,
+};
 
 /// How many chrome renders a result in Typst's cache may go unused before
 /// it is dropped. The cache is shared with the document (see
@@ -292,7 +229,7 @@ impl Chrome {
     /// The name of the image of a row of the source pane.
     #[must_use]
     pub fn row_id(row: &RowText, scale: f64) -> TextureId {
-        TextureId(hash128(&("row", &row.text, row.dim, scale.to_bits())))
+        TextureId(hash128(&("row", row, scale.to_bits())))
     }
 
     /// Images of rows of the source pane, one for each of `rows`, typeset
@@ -310,12 +247,24 @@ impl Chrome {
             if index > 0 {
                 markup.push_str("#pagebreak()\n");
             }
-            let color = if row.dim { DIM } else { FOREGROUND };
-            let _ = writeln!(
-                markup,
-                "#text(fill: rgb(\"{color}\"), {})",
-                typst_string(&row.text)
-            );
+            let normal = if row.dim { t::DIM } else { FOREGROUND };
+            let mut start = 0;
+            let mut run = |part: &str, color: &str| {
+                if !part.is_empty() {
+                    let _ = write!(
+                        markup,
+                        r#"#text(fill: rgb("{color}"), {})"#,
+                        typst_string(part)
+                    );
+                }
+            };
+            for (range, ink) in &row.spans {
+                run(&row.text[start..range.start], normal);
+                run(&row.text[range.clone()], ink);
+                start = range.end;
+            }
+            run(&row.text[start..], normal);
+            markup.push('\n');
         }
         self.project.set_main_text(&markup);
         let document = zetwerk_typst::compile(&self.project.snapshot()).document;
@@ -524,9 +473,10 @@ pub fn in_place_markup(source: &str, style: &InPlace, literal: bool) -> String {
 /// line is from the cursor: faint, small, on nothing.
 #[must_use]
 pub fn margin_number_markup(number: usize, size: f64) -> String {
+    let grey = t::PAPER_GREY;
     format!(
         "#set page(width: auto, height: auto, margin: 0pt, fill: none)\n\
-         #set text(font: {FONT}, size: {size}pt, fill: rgb(\"{DIM}\").transparentize(25%))\n\
+         #set text(font: {FONT:?}, size: {size}pt, fill: rgb(\"{grey}\"))\n\
          {number}"
     )
 }
@@ -556,12 +506,40 @@ pub struct Status<'a> {
 #[must_use]
 pub fn status_markup(status: &Status, width: f64) -> String {
     let left_color = if status.alert { ALERT } else { FOREGROUND };
+    let (mark, words) = match status.mode {
+        "Insert" => (t::BLUE, t::BLUE_WORDS),
+        "Replace" => (t::PINK, t::PINK_WORDS),
+        "Command" => (t::YELLOW, t::YELLOW),
+        _ => (t::PURPLE, t::PURPLE_WORDS),
+    };
+    let mode = match status.mode {
+        "Normal" => format!("circle(radius: 4pt, fill: rgb({:?}))", t::GREEN),
+        other => format!("text(fill: rgb({words:?}), {})", typst_string(other)),
+    };
+    let command = status.mode == "Command";
+    let label = if command {
+        format!("{COMMAND_LABEL}pt")
+    } else {
+        "auto".into()
+    };
+    let font = if command { MONO } else { FONT };
+    let size = if command { TYPE_LINE } else { BODY };
+    let right = if command { "" } else { status.right };
+    let rule = if status.mode == "Normal" || status.mode.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "#place(top + left, dx: -{BAR_GAP}pt, rect(width: {width}pt, height: {}pt, fill: rgb({mark:?})))",
+            t::MODE_LINE
+        )
+    };
     // The left text stays on one line: what does not fit is cut at a
     // grapheme and ends in an ellipsis, the longest such start that fits
     // found by halving.
     format!(
-        r#"#set page(width: {width}pt, height: {STATUS_HEIGHT}pt, margin: (x: 8pt, y: 0pt), fill: rgb("{BACKGROUND}"))
-#set text(font: {FONT}, size: 10pt, fill: rgb("{FOREGROUND}"))
+        r#"#set page(width: {width}pt, height: {STATUS_HEIGHT}pt, margin: (x: {BAR_GAP}pt, y: 0pt), fill: none)
+#set text(font: {FONT:?}, size: {BODY}pt, fill: rgb("{FOREGROUND}"), top-edge: "cap-height", bottom-edge: "baseline", number-width: "tabular", number-type: "lining", hyphenate: false)
+{rule}
 #set align(horizon)
 #let one-line(s) = layout(size => {{
   if measure(text(s)).width <= size.width {{ return text(s) }}
@@ -575,15 +553,18 @@ pub fn status_markup(status: &Status, width: f64) -> String {
   text(cut(low))
 }})
 #grid(
-  columns: (auto, 1fr, auto),
-  column-gutter: 10pt,
-  text(weight: "bold", fill: rgb("{ACCENT}"), {mode}),
-  box(width: 100%, height: 12pt, clip: true, text(fill: rgb("{left_color}"), one-line({left}))),
-  {right},
+  columns: ({label}, 1fr, auto),
+  align: horizon,
+  column-gutter: {BAR_GAP}pt,
+  {mode},
+  box(width: 100%)[
+    #set text(font: {font:?}, size: {size}pt, fill: rgb("{left_color}"))
+    #one-line({left})
+  ],
+  text(fill: rgb("{DIM}"), size: {SMALL}pt, {right}),
 )"#,
-        mode = typst_string(status.mode),
         left = typst_string(&one_line(status.left)),
-        right = typst_string(status.right),
+        right = typst_string(&one_line(right)),
     )
 }
 
@@ -601,15 +582,17 @@ pub struct RowText {
     pub text: String,
     /// Whether it is set in the dimmer colour, as line numbers are.
     pub dim: bool,
+    /// Coloured byte ranges after tabs have been expanded.
+    pub spans: Vec<(Range<usize>, &'static str)>,
 }
 
 /// What the markup for rows of the source pane begins with: a page as wide
 /// as its text and one row high, on nothing.
 fn row_preamble(dim: bool) -> String {
-    let color = if dim { DIM } else { FOREGROUND };
+    let color = if dim { t::DIM } else { FOREGROUND };
     format!(
         r#"#set page(width: auto, height: {ROW_HEIGHT}pt, margin: 0pt, fill: none)
-#set text(font: {FONT}, size: {SOURCE_SIZE}pt, fill: rgb("{color}"), top-edge: "ascender", bottom-edge: "descender", ligatures: false, kerning: false, hyphenate: false)
+#set text(font: {MONO:?}, size: {SOURCE_SIZE}pt, fill: rgb("{color}"), top-edge: "ascender", bottom-edge: "descender", ligatures: false, kerning: false, hyphenate: false)
 #set align(horizon)
 "#
     )
@@ -628,13 +611,16 @@ pub fn panel_markup(rows: &[(&str, String)]) -> String {
         );
     }
     format!(
-        r#"#set page(width: auto, height: auto, margin: 8pt, fill: rgb("{BACKGROUND}"))
-#set text(font: {FONT}, size: 9pt, fill: rgb("{FOREGROUND}"))
+        r#"#set page(width: auto, height: auto, margin: 0pt, fill: none)
+#show: body => block(inset: 8pt, radius: {radius}pt, fill: rgb("{BACKGROUND}"), stroke: 1pt + rgb("{edge}"), body)
+#set text(font: {FONT:?}, size: {BODY}pt, fill: rgb("{FOREGROUND}"))
 #grid(
   columns: 2,
   column-gutter: 16pt,
   row-gutter: 5pt,
-{cells})"#
+{cells})"#,
+        radius = t::CORNER_FLOAT,
+        edge = t::EDGE
     )
 }
 
@@ -653,61 +639,133 @@ pub fn proposal_markup(title: &str, hint: &str, old: &[String], new: &[String]) 
         }
     }
     format!(
-        r#"#set page(width: auto, height: auto, margin: 8pt, fill: rgb("{BACKGROUND}"))
-#set text(font: {FONT}, size: 9pt, fill: rgb("{FOREGROUND}"), ligatures: false, hyphenate: false)
+        r#"#set page(width: auto, height: auto, margin: 0pt, fill: none)
+#show: body => block(inset: 8pt, radius: {radius}pt, fill: rgb("{BACKGROUND}"), stroke: 1pt + rgb("{edge}"), body)
+#set text(font: {FONT:?}, size: {BODY}pt, fill: rgb("{FOREGROUND}"), ligatures: false, hyphenate: false)
 #stack(
   spacing: 6pt,
   text(fill: rgb("{ACCENT}"), {title}) + h(24pt) + text(fill: rgb("{DIM}"), {hint}),
 {lines})"#,
         title = typst_string(title),
+        radius = t::CORNER_FLOAT,
+        edge = t::EDGE,
         hint = typst_string(hint),
     )
 }
 
-/// Markup for a list to choose from: `rows` of a name and a word about
-/// it, the `chosen` one set off; over it a `title`, under it a line of
-/// `detail` about the chosen one, where there are any.
-#[must_use]
-pub fn list_markup(
-    title: Option<&str>,
+/// Typst fragments shared by pickers, the settings board and page previews.
+pub(crate) fn band(chosen: bool) -> String {
+    if !chosen {
+        return String::new();
+    }
+    let [r, g, b] = t::HERE_BAND;
+    let [red, green, blue] = t::HERE_EDGE;
+    format!(
+        "fill: rgb({r},{g},{b}), stroke: 1pt + rgb({red},{green},{blue}), radius: {}pt,",
+        t::CORNER_ROW
+    )
+}
+
+pub(crate) fn list_row(name: &str, about: &str, chosen: bool) -> String {
+    specimen_row(name, about, chosen, None)
+}
+
+fn specimen_row(name: &str, about: &str, chosen: bool, specimen: Option<String>) -> String {
+    let sample = specimen.map_or_else(String::new, |markup| format!("#{markup} #h(8pt)"));
+    let about_colour = if chosen { t::TEXT } else { t::QUIET };
+    let weight = if chosen { 700 } else { 400 };
+    let indent = 8 + 16 * ((name.len() - name.trim_start_matches(' ').len()) / 2).min(8);
+    format!(
+        r#"block(width: 100%, height: {row}pt, {ground} inset: (left: {indent}pt, right: 8pt), clip: true,
+       align(horizon, grid(columns: (1fr, auto), align: horizon, column-gutter: 8pt,
+           text(weight: {weight}, fit({name})), [{sample}#text(size: {SMALL}pt, fill: rgb("{about_colour}"), {about})])))"#,
+        row = t::ROW,
+        ground = band(chosen),
+        name = typst_string(name.trim_start()),
+        about = typst_string(about)
+    )
+}
+
+pub(crate) fn preview_cell(number: &str, chosen: bool, height: f64) -> String {
+    format!(
+        r#"#set page(width: {width}pt, height: {height}pt, margin: 0pt, fill: none)
+#set text(font: {FONT:?}, size: {SMALL}pt, fill: rgb("{FOREGROUND}"))
+#block(width: 100%, height: 100%, {ground} inset: (bottom: 7pt), align(center + bottom, {number}))"#,
+        width = t::THUMB,
+        ground = band(chosen),
+        number = typst_string(number)
+    )
+}
+
+/// A pane holds a fixed number of rows. Measurements are shared with hit
+/// testing so a long label can never push a later row out of place.
+pub(crate) fn pane(title: &str, content: &str, width: f64, height: f64) -> String {
+    let pad = t::PANE_PAD;
+    let head = if title.is_empty() { 0.0 } else { t::PANE_HEAD };
+    let radius = if title.is_empty() {
+        t::CORNER_FLOAT
+    } else {
+        t::CORNER_PANE
+    };
+    let edge = if title.is_empty() { t::EDGE } else { t::LINE };
+    format!(
+        r#"#set page(width: {wide}pt, height: {tall}pt, margin: 0pt, fill: none)
+#set text(font: {FONT:?}, size: {BODY}pt, fill: rgb("{FOREGROUND}"), hyphenate: false, number-width: "tabular", top-edge: "cap-height", bottom-edge: "baseline")
+#set par(spacing: 0pt,leading: 0pt)
+#set block(spacing: 0pt)
+#let fit(s) = layout(space => {{
+  if measure(text(s)).width <= space.width {{ return text(s) }}
+  let cs = s.clusters()
+  let cut(n) = cs.slice(0,n).sum(default: "") + "…"
+  let (a,b) = (0,cs.len())
+  while a < b {{
+    let mid = calc.div-euclid(a+b+1,2)
+    if measure(text(cut(mid))).width <= space.width {{ a=mid }} else {{ b=mid - 1 }}
+  }}
+  text(cut(a))
+}})
+#block(width: 100%, height: 100%, fill: rgb("{BACKGROUND}"), radius: {radius}pt, inset: {pad}pt, stroke: 1pt + rgb("{edge}"), clip: true)[
+#block(width: 100%, height: {head}pt, inset: (x: 8pt), clip: true, align(horizon, text(size: {SMALL}pt, weight: 700, fit({title}))))
+{content}
+]"#,
+        wide = width + 2.0 * pad,
+        tall = height + head + 2.0 * pad,
+        title = typst_string(title)
+    )
+}
+
+pub(crate) fn list_markup(
+    title: Option<(&str, &str)>,
     rows: &[(String, String)],
     chosen: usize,
     detail: Option<&str>,
+    width: f64,
 ) -> String {
-    let mut lines = String::new();
-    if let Some(title) = title {
-        let _ = writeln!(
-            lines,
-            "  text(fill: rgb(\"{ACCENT}\"), {}),",
-            typst_string(title)
-        );
+    let mut list = String::new();
+    if rows.is_empty() {
+        let _ = write!(list, "#text(fill: rgb({DIM:?}), \"Nothing found\")");
     }
-    for (index, (name, about)) in rows.iter().enumerate() {
-        let (name, about) = (typst_string(name), typst_string(about));
-        let about = format!("h(16pt) + text(fill: rgb(\"{DIM}\"), {about})");
-        if index == chosen {
-            let _ = writeln!(
-                lines,
-                "  block(fill: rgb(\"{CHOSEN}\"), outset: (x: 4pt, y: 2.5pt), radius: 2pt, {name} + {about}),"
-            );
+    for (i, (name, about)) in rows.iter().enumerate() {
+        let limit = (width * 0.42 / 6.0) as usize;
+        let about = if about.chars().count() > limit {
+            format!("{}…", about.chars().take(limit).collect::<String>())
         } else {
-            let _ = writeln!(lines, "  {name} + {about},");
-        }
+            about.clone()
+        };
+        let sample = title.and_then(|(kind, _)| crate::ui::samples::specimen(kind, name, &about));
+        let _ = writeln!(list, "#{}", specimen_row(name, &about, i == chosen, sample));
     }
+    let mut height = rows.len().max(1) as f64 * t::ROW;
     if let Some(detail) = detail {
         let _ = writeln!(
-            lines,
-            "  text(fill: rgb(\"{DIM}\"), {}),",
+            list,
+            "#block(width: 100%, height: {}pt, inset: 8pt, clip: true, text(size: {SMALL}pt, fill: rgb({DIM:?}), {}))",
+            2.0 * t::ROW,
             typst_string(detail)
         );
+        height += 2.0 * t::ROW;
     }
-    format!(
-        r#"#set page(width: auto, height: auto, margin: 8pt, fill: rgb("{BACKGROUND}"))
-#set text(font: {FONT}, size: 9pt, fill: rgb("{FOREGROUND}"), ligatures: false, hyphenate: false)
-#stack(
-  spacing: 6pt,
-{lines})"#
-    )
+    pane(title.map_or("", |(_, head)| head), &list, width, height)
 }
 
 /// Markup that sets `equation` (Typst source, dollar signs and all) by
@@ -729,11 +787,14 @@ pub fn text_markup(lines: &[String]) -> String {
         let _ = writeln!(stacked, "  {} + h(0pt),", typst_string(line));
     }
     format!(
-        r#"#set page(width: auto, height: auto, margin: 8pt, fill: rgb("{BACKGROUND}"))
-#set text(font: {FONT}, size: 9pt, fill: rgb("{FOREGROUND}"), ligatures: false, hyphenate: false)
+        r#"#set page(width: auto, height: auto, margin: 0pt, fill: none)
+#show: body => block(inset: 8pt, radius: {radius}pt, fill: rgb("{BACKGROUND}"), stroke: 1pt + rgb("{edge}"), body)
+#set text(font: {FONT:?}, size: {BODY}pt, fill: rgb("{FOREGROUND}"), ligatures: false, hyphenate: false)
 #stack(
   spacing: 6pt,
-{stacked})"#
+{stacked})"#,
+        radius = t::CORNER_FLOAT,
+        edge = t::EDGE
     )
 }
 
@@ -758,6 +819,55 @@ pub fn typst_string(text: &str) -> String {
     literal
 }
 
+/// Use the same row for a setting and its control so the whole band is live.
+pub(crate) fn control_row(
+    name: &str,
+    kind: crate::settings::Kind,
+    value: &crate::settings::Value,
+    own: bool,
+    chosen: bool,
+    width: f64,
+) -> String {
+    use crate::settings::Kind;
+    let shown = typst_string(&value.shown());
+    let control = match kind {
+        Kind::Switch => {
+            let (side, bg, fg) = if value.is_on() {
+                ("right", t::HERE, t::SIDE)
+            } else {
+                ("left", t::PICKED, t::QUIET)
+            };
+            format!(
+                r#"[#{shown} #h(7pt) #box(width: 32pt, height: 18pt, inset: 3pt, radius: 6pt, fill: rgb("{bg}"), align({side}, rect(width: 12pt, height: 12pt, radius: 4pt, fill: rgb("{fg}"), stroke: none)))]"#
+            )
+        }
+        Kind::Number {
+            least, most, unit, ..
+        } if width > t::SLIDER_MIN && most > least => {
+            let filled = ((value.number() - least) / (most - least)).clamp(0.0, 1.0) * t::TRACK;
+            format!(
+                r#"[#box(width: {track}pt,height: 4pt,fill: rgb("{line}"))[#place(left + horizon,rect(width: {filled}pt,height: 4pt,fill: rgb("{here}"),stroke: none))#place(left + horizon, dx: {filled}pt - 5pt, rect(width: 10pt, height: 18pt, radius: 4pt,fill: rgb("{FOREGROUND}"),stroke: none))]#box(width: {readout}pt, align(right)[#{shown} #{}])]"#,
+                typst_string(unit),
+                track = t::TRACK,
+                readout = t::READOUT,
+                line = t::LINE,
+                here = t::HERE
+            )
+        }
+        Kind::Number { unit, .. } => format!("[#{shown} #{}]", typst_string(unit)),
+        _ => format!("fit({shown})"),
+    };
+    let ink = if own { t::BLUE_WORDS } else { t::TEXT };
+    format!(
+        r#"block(width: 100%, height: {row}pt, {ground} inset: (x: 8pt), clip: true,
+       align(horizon, grid(columns: (1fr, 50%), align: horizon, column-gutter: 8pt,
+           fit({name}), align(right, text(fill: rgb("{ink}"), {control})))))"#,
+        row = t::ROW,
+        ground = band(chosen),
+        name = typst_string(name)
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use zetwerk_typst::FontSet;
@@ -771,7 +881,7 @@ mod tests {
     #[test]
     fn status_line_has_the_requested_size() {
         let status = Status {
-            mode: "NORMAL",
+            mode: "Normal",
             left: "thesis.typ",
             right: "3/12",
             alert: false,
@@ -780,7 +890,7 @@ mod tests {
         let pixmap = image
             .unwrap_or_else(|| panic!("status line compiles"))
             .pixmap;
-        assert_eq!((pixmap.width(), pixmap.height()), (960, 30));
+        assert_eq!((pixmap.width(), pixmap.height()), (960, 51));
         // Text was drawn: not every pixel is background.
         let first = pixmap.pixels()[0];
         assert!(pixmap.pixels().iter().any(|pixel| *pixel != first));
@@ -818,7 +928,7 @@ mod tests {
     fn long_text_does_not_grow_the_status_line() {
         let long = "word ".repeat(400);
         let status = Status {
-            mode: "NORMAL",
+            mode: "Normal",
             left: &long,
             right: "1/1",
             alert: false,
@@ -827,7 +937,7 @@ mod tests {
         let pixmap = image
             .unwrap_or_else(|| panic!("status line compiles"))
             .pixmap;
-        assert_eq!((pixmap.width(), pixmap.height()), (300, 20));
+        assert_eq!((pixmap.width(), pixmap.height()), (300, 34));
     }
 
     #[test]

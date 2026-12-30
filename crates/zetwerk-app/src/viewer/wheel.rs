@@ -50,6 +50,10 @@ impl Viewer {
     /// device pixels, with the pointer at `at` in the window. Returns
     /// whether anything moved, so that there is something to draw.
     pub fn wheel(&mut self, dx: f64, dy: f64, at: (f64, f64)) -> bool {
+        let at = self.content_point(at);
+        if at.1 < 0.0 {
+            return false;
+        }
         let over = self.wheel_over(at);
         let step = match over {
             Over::Pages => {
@@ -60,7 +64,7 @@ impl Viewer {
             }
             Over::Source => self.source_metrics.2,
             Over::Ai => ai_pane::ROW * self.scale,
-            Over::List => crate::chrome::ROW_HEIGHT * self.scale,
+            Over::List => crate::ui::tokens::ROW * self.scale,
         };
         let by = self.pointer.wheel.rows(over, dy, step);
         if by == 0 {
@@ -79,7 +83,10 @@ impl Viewer {
                 if self.is_picking() {
                     self.picker_wheel(by)
                 } else if self.is_setting() {
-                    self.settings_wheel(by)
+                    self.scroll_slider(self.card_point(at), by.signum())
+                        .unwrap_or_else(|| self.settings_wheel(by))
+                } else if self.layer_open() {
+                    self.layer_wheel(by)
                 } else {
                     self.review_wheel(by)
                 }
@@ -89,6 +96,9 @@ impl Viewer {
 
     /// What the wheel moves with the pointer at `at`.
     fn wheel_over(&self, at: (f64, f64)) -> Over {
+        if self.layer_open() {
+            return Over::List;
+        }
         // A talk given and the grid of pages are the pages alone.
         if self.grid.is_some() || self.is_presenting() || self.paging == Paging::Slides {
             return Over::Pages;

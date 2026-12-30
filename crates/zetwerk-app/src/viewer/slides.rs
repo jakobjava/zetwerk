@@ -1,6 +1,7 @@
 //! Pages as slides: one at a time, filling the window (`:slides`), and
 //! all of them small, side by side, to find one among them (`:grid`).
 
+use crate::ui::tokens as t;
 use zetwerk_render::{PixelRegion, page_size_px, tiles};
 
 use super::{PAPER, Quad, RowText, Scene, TextureId, Viewer, row_images, solid, texture};
@@ -30,7 +31,7 @@ const THUMB_GAP: f64 = 18.0;
 /// change.
 const FLIP_AFTER: f64 = 50.0;
 /// The frame around the page picked out in the overview.
-const CHOSEN: [u8; 3] = [0xfa, 0xbd, 0x2f];
+const CHOSEN: [u8; 3] = t::rgb(t::HERE);
 
 /// Where the pages are in the overview: how many side by side, the size
 /// of the place each has, and the zoom they are drawn at.
@@ -329,6 +330,7 @@ impl Viewer {
                 }
             }
             let number = RowText {
+                spans: Vec::new(),
                 text: (index + 1).to_string(),
                 dim: index != chosen,
             };

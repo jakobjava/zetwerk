@@ -387,7 +387,7 @@ fn each_set_of_aids_draws_its_own() {
         // Typing in an equation: the frame stands in all.
         press(&mut viewer, "Go$a");
         compile(&mut viewer);
-        let tints = tints(&mut viewer, [0x45, 0x85, 0x88, 0x80]);
+        let tints = tints(&mut viewer, t::rgba(t::PAPER_BLUE, 0x80));
         counts.push((
             preset,
             normal,
@@ -582,5 +582,32 @@ fn nothing_comes_and_goes_within_a_key_in_the_quiet_set() {
         assert!(up || down, "{key}: {counts:?}");
         assert_eq!(counts[0], counts[1], "{key}: {counts:?}");
     }
+    let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn dragging_a_slider_writes_once_and_undo_restores_the_original() {
+    use crate::ui::tokens as t;
+    let (mut viewer, directory, edits) = configured(TEXT, &[]);
+    viewer.resize((900, 800), 1.0);
+    press(&mut viewer, "<Space>,/reach<CR>");
+    let before = value(&viewer, "aids.reach");
+    let row = viewer
+        .setting_rows()
+        .iter()
+        .position(|row| matches!(row, SetRow::Opt(opt) if opt.name == "aids.reach"))
+        .unwrap();
+    let y = t::BAR + t::PANE_GAP + t::PANE_PAD + t::PANE_HEAD + (row as f64 + 0.5) * t::ROW;
+    let x = 900.0 - t::PANE_GAP - t::PANE_PAD - 8.0 - t::READOUT - t::TRACK;
+    viewer.pointer_pressed((x + 20.0, y), false, std::time::Instant::now());
+    assert!(viewer.pointer_moved((x + 50.0, y)));
+    assert!(viewer.pointer_moved((x + 65.0, y)));
+    assert_eq!(value(&viewer, "aids.reach"), before);
+    assert!(edits.lock().unwrap().is_empty());
+    viewer.pointer_released();
+    assert_ne!(value(&viewer, "aids.reach"), before);
+    assert_eq!(edits.lock().unwrap().len(), 1);
+    press(&mut viewer, "u");
+    assert_eq!(value(&viewer, "aids.reach"), before);
     let _ = std::fs::remove_dir_all(directory);
 }

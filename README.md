@@ -1,11 +1,15 @@
 # zetwerk
 
-**A keyboard-driven editor where the typeset Typst page *is* the editor.**
+**Zetwerk is Dutch for typesetting. It's a keyboard-driven editor for Typst.**
 
 You type on the page, with Vim's keys, and see the document as it will
 print while you write it. The `.typ` file stays plain Typst: it works with
 the `typst` command line and with git, and there is nothing else to keep
 in sync.
+
+Zetwerk follows [Grondwet](https://github.com/jakobjava/grondwet). The
+page, source view and agents share one document and one undo history.
+Keyboard actions take effect immediately, even while a panel is moving.
 
 ![A paper open in zetwerk, being typed into on the page](docs/screenshots/page.png)
 
@@ -68,12 +72,38 @@ zetwerk thesis.typ            # open a document (or a directory)
 | Keys | What they do |
 | --- | --- |
 | `i` … `Esc` | type on the page, then back to normal mode |
+| `Space` | open navigation in Normal mode, then `?` to show the keys |
+| `Space p` | preview pages with `h` and `l`, then `Enter` to stay or `Esc` to return |
+| `Space o`, `Space f`, `Space r` | outline, files, references |
+| `Space i`, `Space s`, `Space ,` | insert something, style the document, change settings |
+| `Space c`, `Space a` | changes and agents |
+| `Space d`, `Space n`, `Space b` | document, recent files, help |
 | `gs` | page → page beside its source → source alone → page |
 | `:w` | save |
 | `g?` | everything there is to do, searchable, with help on each |
 | `:tutor` | lessons, taught on the page, in about twenty minutes |
 | `:why` | why Typst refuses the text, and the ways out |
 | `Ctrl-G` | write a report of what just happened, to replay it |
+
+![Navigation with shortcut labels and page previews](docs/screenshots/navigation.png)
+
+In navigation, use `h j k l`, the arrows or `1` through `9` to choose a
+destination. Press `Enter` to open it. Try `:navigate pages` or
+`:navigate insert` to go straight there. Right-click or use `:actions`
+for commands that apply at the cursor.
+
+In the Insert list, `3j` moves down three entries. Use `/` to filter.
+`Ctrl-A` and `Ctrl-E` move to the start and end. `Ctrl-W` removes the
+previous word and `Ctrl-U` removes everything before the caret. Press
+`Esc` to leave the filter and keep the results. Lists opened directly
+with their own commands accept typing immediately.
+
+In settings, `,` and `.` adjust a value and `u` undoes a change. Scroll
+over a slider to adjust it or drag it to a new value. The whole drag
+counts as one change.
+
+Space still types a space in Insert mode and works in pending Vim commands.
+Use `1 Space` for the one-character motion across a line break.
 
 ---
 
@@ -89,17 +119,21 @@ the same in a 300-page thesis as in a letter. The whole document is typeset
 again when you pause, and then it settles what a part can't know, such as
 numbers and page breaks.
 
-The screenshot at the top is the page view in the middle of typing ("a very
-simple averaging scheme"). The status line shows the mode, the file, the
-changes since saving, the cursor's line and column, the page and the zoom.
+The top bar shows a green dot in Normal mode and names the other modes.
+The file and unsaved changes are on the left. Cursor position, page and
+zoom appear on the right when relevant and space permits.
 
 ### The source, one key away
 
 ![The source beside the page](docs/screenshots/split.png)
 
 `gs` puts the source beside the page, then the source alone, then just the
-page again. Both views share one cursor. In the source view, `/` searches
-what's written; on the page, it searches what you read.
+page again. Drag the gap between the sheets to resize them. Both views
+share one cursor. In the source view, `/` searches what's written. On the
+page, it searches what you read.
+
+*The remaining screenshots show the earlier interface, with the status bar
+at the bottom.*
 
 ### Equations that stay equations while you type them
 
@@ -205,17 +239,17 @@ its state, what it says it's working on, a progress bar and its last steps.
 Below are your questions and review requests as threads, each with the
 text it's about, the agent's answers and its suggestions. It works like
 a Vim split: the thread under the cursor is unfolded and the others are
-folded to one line (`zR` and `zM` unfold and fold them all), and it has
-its own status line. You move in it as in a Vim buffer you can only
-read (`j`, `k`, `w`, `$`, `]]` to the next thread), select with `v` or `V`
+folded to one line (`zR` and `zM` unfold and fold them all). You move in it
+as in a read-only Vim buffer (`j`, `k`, `w`, `$`, `]]` to the next thread), select with `v` or `V`
 and copy with `y` (into the unnamed register and the clipboard). You
 accept or reject suggestions with `a` and `r`, and Enter takes you to the
 text. To ask, press `i`, which puts `:ai ` on
 the command line, and type a question about the paragraph or the
 selection, or `/review clarity`, `/cite`, `/explain`, `/draft`,
 `/check maths`. `Ctrl-W l` and `Ctrl-W h` move between the page and the
-pane. `:agents` lists every agent connected, step by step, and
-`:agents pause` stops them all from changing anything until you resume.
+pane. `Esc` returns to the page and leaves the pane open. Press `gI` to
+focus it again, or `q` in the pane to close it. `:agents` lists every
+agent connected, step by step, and `:agents pause` stops them all from changing anything until you resume.
 
 **An agent on call.** You don't need to keep an agent running in a
 terminal. Name your own agent command in the settings, and zetwerk starts it
@@ -264,6 +298,48 @@ download = "ask"       # or "always", "never"
 ```
 
 `zetwerk --help` lists all of them.
+
+Zetwerk reads the desktop's animation preference at startup. Set
+`ZETWERK_REDUCED_MOTION=1` to skip transitions or `0` to enable them.
+
+## Privacy and network access
+
+Zetwerk has no telemetry. Reports made with `Ctrl-G` stay on your machine.
+They can contain document text, so read them before sharing them.
+
+By default, you choose when to fetch Typst packages. Zetwerk requests
+`https://packages.typst.org/preview/index.json` for the catalogue and
+`https://packages.typst.org/preview/<name>-<version>.tar.gz` for packages
+and their dependencies. These requests send no document text. Set
+`download` under `[packages]` to `"never"` to disable downloads or
+`"always"` to fetch missing packages automatically. External agents you
+configure control their own network access and may send text to a provider.
+
+## Development
+
+On x86-64 Linux, the reference setup uses Rust 1.100.0 with rustfmt and
+Clippy, Python 3 and Neovim 0.12.7. Fetch the locked dependencies once.
+The check then runs without a desktop or network connection.
+
+```sh
+cargo fetch --locked --target x86_64-unknown-linux-gnu
+./scripts/check.sh
+cargo build --release --locked --workspace
+```
+
+The check runs formatting, licence checks, Clippy and the workspace tests.
+The Vim comparison tests use the executable named by `ZETWERK_NVIM`,
+then `target/tools/nvim-0.12.7/bin/nvim` if present, otherwise `nvim`
+on your path. Keep the editor's runtime alongside it. Neovim 0.13.0
+gives different answers in five comparisons.
+
+CI runs the same check on pushes and pull requests. A tag matching the
+workspace version, such as `v0.1.0`, also builds and tests the Arch
+package and publishes it with SHA-256 checksums.
+
+See the [architecture](docs/architecture.md), [file formats](docs/file-format.md),
+[desktop rendering decision](docs/adr/0001-rust-desktop.md) and
+[performance measurements](docs/performance.md).
 
 ## License
 

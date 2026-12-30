@@ -35,8 +35,8 @@
 //! option for the time being only (`:slides`, `gs`) are left out.
 
 use super::hints::common;
-use crate::chrome::FONT;
 use crate::chrome::typst_string as literal;
+use crate::ui::tokens as t;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -44,22 +44,11 @@ use std::time::Duration;
 
 use super::assist::Target;
 use super::keymap::Keymap;
-use super::{PANEL_MARGIN, Scene, TextureId, Viewer};
+use super::{Scene, TextureId, Viewer};
 use crate::editor;
 use crate::keys::{Key, KeyPress};
 use crate::settings::{Edit, Group, Kind, Opt, Preset, Stored, Value, When, Writer, find, table};
 
-/// How many rows of the panel are shown at once.
-const ROWS: usize = 18;
-/// How wide the panel is, in points.
-const WIDTH: f64 = 300.0;
-use crate::chrome::ACCENT;
-/// The colours of the interface (as in `chrome`).
-use crate::chrome::BACKGROUND as GROUND;
-use crate::chrome::CHOSEN;
-use crate::chrome::DIM;
-use crate::chrome::FOREGROUND as TEXT;
-const OWN: &str = "#83a598";
 /// The file in the state directory that says the user was told that the
 /// page has become quieter.
 const TOLD: &str = "told-quieter";
@@ -188,9 +177,12 @@ enum Undo {
 struct Panel {
     /// What it is narrowed by, and whether that is being typed.
     query: String,
+    caret: super::filter::Caret,
     typing: bool,
     /// The row chosen, of those shown.
     chosen: usize,
+    /// A drag previews a value. Release makes just one undoable change.
+    slider: Option<(&'static Opt, Value)>,
     /// A key of the user's being made.
     capture: Option<Capture>,
 }
@@ -1097,24 +1089,26 @@ impl Viewer {
         let Some(panel) = &mut self.settings.panel else {
             return false;
         };
+        panel.slider = None;
         if panel.typing {
             match (press.key, press.ctrl) {
-                (Key::Escape, _) => {
-                    panel.query.clear();
+                (Key::Escape | Key::Enter, _) => {
                     panel.typing = false;
+                    return true;
                 }
-                (Key::Enter, _) => panel.typing = false,
-                (Key::Backspace, _) => {
-                    if panel.query.pop().is_none() {
-                        panel.typing = false;
+                (Key::Down | Key::Up, _) | (Key::Char('n' | 'p'), true) => {}
+                (Key::Backspace, _) if panel.query.is_empty() => {
+                    panel.typing = false;
+                    return true;
+                }
+                _ => {
+                    if panel.caret.edit(&mut panel.query, press) {
+                        panel.chosen = 0;
+                        self.fix_chosen(true);
                     }
+                    return true;
                 }
-                (Key::Char(c), false) => panel.query.push(c),
-                _ => {}
             }
-            panel.chosen = 0;
-            self.fix_chosen(true);
-            return true;
         }
         let rows = self.setting_rows();
         let Some(panel) = &mut self.settings.panel else {
@@ -1147,9 +1141,13 @@ impl Viewer {
                 panel.chosen = rows.len().saturating_sub(1);
                 self.fix_chosen(false);
             }
-            (Key::Char('/'), false) => {
+            (Key::Char('/' | 'i'), false) => {
                 panel.typing = true;
-                panel.query.clear();
+            }
+            (Key::Char(c @ (',' | '.')), false) => {
+                if let Some(Row::Opt(opt)) = chosen {
+                    self.adjust(opt, if c == '.' { 1 } else { -1 });
+                }
             }
             (Key::Char('u'), false) => self.undo_setting(),
             (Key::Char('a'), false) => {
@@ -1421,130 +1419,257 @@ impl Viewer {
 
     /// Draws the panel of settings, while it is up and no list of its
     /// own is over it.
+    fn board_rows(&self, count: usize, chosen: usize) -> (usize, usize) {
+        let max = (((self.layer_height() - t::PANE_HEAD) / t::ROW) as usize)
+            .saturating_sub(2)
+            .clamp(1, 18);
+        let first = chosen
+            .saturating_sub(max / 2)
+            .min(count.saturating_sub(max));
+        (first, max.min(count))
+    }
+
+    pub(super) fn setting_feedback(&self) -> Option<super::interaction::Rows> {
+        let panel = self.settings.panel.as_ref()?;
+        let (first, n) = self.board_rows(self.setting_rows().len(), panel.chosen);
+        Some((
+            "Settings",
+            1,
+            n,
+            panel.chosen.saturating_sub(first),
+            self.pane_width(),
+            t::ROW,
+            panel.typing,
+        ))
+    }
+
+    pub(super) fn setting_label(&self, index: usize) -> Option<String> {
+        let panel = self.settings.panel.as_ref()?;
+        let rows = self.setting_rows();
+        let (first, _) = self.board_rows(rows.len(), panel.chosen);
+        let row = rows.get(first + index)?;
+        if !matches!(row, Row::Opt(_)) {
+            return None;
+        }
+        let text = self.settings_detail(Some(row), panel).0;
+        (!text.is_empty()).then(|| text.chars().take(65).collect())
+    }
+
+    pub(super) fn settings_click(&mut self, at: (f64, f64)) -> bool {
+        if !self.is_setting() {
+            return false;
+        }
+        let y = at.1 / self.scale - t::PANE_GAP - t::PANE_PAD - t::PANE_HEAD;
+        let Some(panel) = self.settings.panel.as_ref() else {
+            return false;
+        };
+        let rows = self.setting_rows();
+        let (first, n) = self.board_rows(rows.len(), panel.chosen);
+        let width = self.pane_width();
+        let pos = self.slider_position(at.0);
+        if y >= 0.0 && y < t::ROW * n as f64 {
+            let at_row = first + (y / t::ROW) as usize;
+            if !matches!(rows.get(at_row), Some(Row::Heading(_)) | None)
+                && let Some(panel) = self.settings.panel.as_mut()
+            {
+                panel.chosen = at_row;
+                panel.typing = false;
+                if let Some(Row::Opt(opt)) = rows.get(at_row)
+                    && !opt.asks
+                    && matches!(opt.kind, Kind::Number { .. })
+                    && width > t::SLIDER_MIN
+                    && (-5.0..=t::TRACK + 5.0).contains(&pos)
+                {
+                    panel.slider = Some((opt, Value::Number(0.0)));
+                    self.drag_slider(at.0);
+                } else {
+                    self.key(KeyPress::plain(Key::Enter));
+                }
+            }
+        }
+        true
+    }
+
+    pub(super) fn scroll_slider(&mut self, at: (f64, f64), steps: isize) -> Option<bool> {
+        if self.pane_width() <= t::SLIDER_MIN
+            || !(-5.0..=t::TRACK + 5.0).contains(&self.slider_position(at.0))
+        {
+            return None;
+        }
+        let y = at.1 / self.scale - t::PANE_GAP - t::PANE_PAD - t::PANE_HEAD;
+        let panel = self.settings.panel.as_ref()?;
+        let rows = self.setting_rows();
+        let (first, n) = self.board_rows(rows.len(), panel.chosen);
+        if y < 0.0 || y >= n as f64 * t::ROW {
+            return None;
+        }
+        let Row::Opt(opt) = rows.get(first + (y / t::ROW) as usize)? else {
+            return None;
+        };
+        let Kind::Number {
+            least, most, whole, ..
+        } = opt.kind
+        else {
+            return None;
+        };
+        if opt.asks || panel.slider.is_some() {
+            return Some(false);
+        }
+        let now = (opt.get)(self);
+        let step = ((most - least) * 0.05).max(if whole { 1.0 } else { 0.0 });
+        let precision = if whole { 1.0 } else { 100.0 };
+        let next = Value::Number(
+            (((now.number() - step * steps as f64) * precision).round() / precision)
+                .clamp(least, most),
+        );
+        if next == now {
+            return Some(false);
+        }
+        self.change(opt, &next);
+        Some(true)
+    }
+
+    fn slider_position(&self, x: f64) -> f64 {
+        let start = t::PANE_GAP + t::PANE_PAD + self.pane_width() - 8.0 - t::READOUT - t::TRACK;
+        x / self.scale - start
+    }
+
+    pub(super) fn drag_slider(&mut self, x: f64) -> bool {
+        let fraction = (self.slider_position(x) / t::TRACK).clamp(0.0, 1.0);
+        let Some((opt, value)) = self.settings.panel.as_mut().and_then(|p| p.slider.as_mut())
+        else {
+            return false;
+        };
+        let Kind::Number {
+            least, most, whole, ..
+        } = opt.kind
+        else {
+            return false;
+        };
+        let number = least + fraction * (most - least);
+        let precision = if whole { 1.0 } else { 100.0 };
+        *value = Value::Number(((number * precision).round() / precision).clamp(least, most));
+        true
+    }
+
+    pub(super) fn release_slider(&mut self) {
+        if let Some((opt, value)) = self.settings.panel.as_mut().and_then(|p| p.slider.take())
+            && (opt.get)(self) != value
+        {
+            self.change(opt, &value);
+        }
+    }
+
+    /// Keep the normal undo, consent and persistence paths for direct controls.
+    fn adjust(&mut self, opt: &'static Opt, direction: i32) {
+        if opt.asks {
+            self.change_chosen(opt);
+            return;
+        }
+        let now = (opt.get)(self);
+        let next = match opt.kind {
+            Kind::Switch => Value::Switch(direction > 0),
+            Kind::Number {
+                least, most, whole, ..
+            } => {
+                let step = if whole { 1.0 } else { 0.1 };
+                let number = (now.number() + f64::from(direction) * step).clamp(least, most);
+                Value::Number((number * 1000.0).round() / 1000.0)
+            }
+            Kind::Choice(_) | Kind::Maybe => {
+                let choices = opt.choices();
+                let Some(i) = choices.iter().position(|v| *v == now.text()) else {
+                    return;
+                };
+                let j = i
+                    .saturating_add_signed(direction as isize)
+                    .min(choices.len() - 1);
+                Value::Text(choices[j].to_owned())
+            }
+            _ => return,
+        };
+        if next != now {
+            self.change(opt, &next);
+        }
+    }
+
     pub(super) fn settings_panel(&mut self, scene: &mut Scene, has: &dyn Fn(TextureId) -> bool) {
         if !self.is_setting() {
             return;
         }
         let markup = self.settings_markup();
-        let (width, _) = (f64::from(self.window.0), f64::from(self.window.1));
-        let margin = PANEL_MARGIN * self.scale;
-        self.panel(scene, has, &markup, |(panel_width, _)| {
-            ((width - panel_width - margin).max(margin), margin)
-        });
+        self.card(scene, has, &markup);
     }
 
-    /// The markup of the panel of settings.
-    #[allow(clippy::too_many_lines, reason = "a few lines for every kind of row")]
     pub(super) fn settings_markup(&self) -> String {
-        let rows = self.setting_rows();
         let Some(panel) = &self.settings.panel else {
             return String::new();
         };
-        let preset = self.settings.preset;
-        let mut cells = String::new();
-        let first = panel
-            .chosen
-            .saturating_sub(ROWS / 2)
-            .min(rows.len().saturating_sub(ROWS));
-        let cell = |text: &str, fill: &str, chosen: bool| {
-            let ground = if chosen {
-                format!("fill: rgb(\"{CHOSEN}\"), ")
-            } else {
-                String::new()
-            };
-            format!(
-                "  grid.cell({ground}inset: (x: 3pt, y: 2pt), text(fill: rgb(\"{fill}\"), {})),\n",
-                literal(text)
-            )
-        };
-        if first > 0 {
-            let _ = writeln!(
-                cells,
-                "  grid.cell(colspan: 3, text(fill: rgb(\"{DIM}\"), \"…\")),"
-            );
-        }
-        for (at, row) in rows.iter().enumerate().skip(first).take(ROWS) {
-            let chosen = at == panel.chosen;
-            match row {
-                Row::Heading(group) => {
-                    let _ = writeln!(
-                        cells,
-                        "  grid.cell(colspan: 3, inset: (top: 5pt, x: 3pt), text(fill: rgb(\"{ACCENT}\"), size: 8pt, {})),",
-                        literal(group.title())
-                    );
-                }
+        let rows = self.setting_rows();
+        let (first, n) = self.board_rows(rows.len(), panel.chosen);
+        let width = self.pane_width();
+        let mut content = String::new();
+        for (i, row) in rows.iter().enumerate().skip(first).take(n) {
+            let chosen = i == panel.chosen && !self.separate_band();
+            let block = match row {
+                Row::Heading(group) => format!(
+                    "block(height: {}pt, inset: (x: 8pt), align(horizon, text(weight: 700, {})))",
+                    t::ROW,
+                    literal(group.title())
+                ),
                 Row::Opt(opt) => {
-                    let value = (opt.get)(self);
+                    let value = panel
+                        .slider
+                        .as_ref()
+                        .filter(|(slider, _)| slider.name == opt.name)
+                        .map_or_else(|| (opt.get)(self), |(_, value)| value.clone());
                     let own = self.settings.explicit.contains_key(opt.name)
-                        && value != opt.usual_for(preset);
-                    let mark = if own { "yours" } else { "" };
-                    cells.push_str(&cell(opt.short(), TEXT, chosen));
-                    cells.push_str(&cell(&value.shown(), if own { OWN } else { TEXT }, chosen));
-                    cells.push_str(&cell(mark, OWN, chosen));
+                        && value != opt.usual_for(self.settings.preset);
+                    crate::chrome::control_row(opt.short(), opt.kind, &value, own, chosen, width)
                 }
                 Row::Mapping { insert, keys, does } => {
-                    let mode = if *insert { "typing " } else { "" };
-                    cells.push_str(&cell(&format!("{mode}{keys}"), TEXT, chosen));
-                    cells.push_str(&cell(does, OWN, chosen));
-                    cells.push_str(&cell("yours", OWN, chosen));
+                    let mode = if *insert { "Typing · " } else { "" };
+                    crate::chrome::list_row(&format!("{mode}{keys}"), does, chosen)
                 }
-                Row::Add(insert) => {
-                    let what = if *insert {
-                        "a key of yours while typing…"
+                Row::Add(insert) => crate::chrome::list_row(
+                    if *insert {
+                        "Map a key while typing …"
                     } else {
-                        "a key of yours…"
-                    };
-                    cells.push_str(&cell(what, DIM, chosen));
-                    cells.push_str(&cell("", DIM, chosen));
-                    cells.push_str(&cell("", DIM, chosen));
-                }
-                Row::Document(what) => {
-                    cells.push_str(&cell(what, DIM, chosen));
-                    cells.push_str(&cell("gD", DIM, chosen));
-                    cells.push_str(&cell("", DIM, chosen));
-                }
-                Row::Info(what) => {
-                    let _ = writeln!(
-                        cells,
-                        "  grid.cell(colspan: 3, {}inset: (x: 3pt, y: 2pt), text(fill: rgb(\"{DIM}\"), {})),",
-                        if chosen {
-                            format!("fill: rgb(\"{CHOSEN}\"), ")
-                        } else {
-                            String::new()
-                        },
-                        literal(what)
-                    );
-                }
-            }
-        }
-        if first + ROWS < rows.len() {
-            let _ = writeln!(
-                cells,
-                "  grid.cell(colspan: 3, text(fill: rgb(\"{DIM}\"), \"…\")),"
-            );
+                        "Map a key …"
+                    },
+                    "",
+                    chosen,
+                ),
+                Row::Document(what) => crate::chrome::list_row(what, "gD", chosen),
+                Row::Info(what) => crate::chrome::list_row(what, "", chosen),
+            };
+            let _ = writeln!(content, "#{block}");
         }
         let title = match (&panel.query, panel.typing) {
-            (query, true) => format!("settings  /{query}\u{2588}"),
-            (query, false) if !query.is_empty() => format!("settings  /{query}"),
-            _ => format!("settings  ·  aids: {}", preset.name()),
+            (q, true) => format!(
+                "Settings   /{}",
+                panel.caret.display(q, &self.composed_inline())
+            ),
+            (q, false) if !q.is_empty() => format!("Settings   /{q}"),
+            _ => format!("Settings · {}", self.settings.preset.name()),
         };
         let (about, help) = self.settings_detail(rows.get(panel.chosen), panel);
-        format!(
-            "#set page(width: auto, height: auto, margin: 9pt, fill: rgb(\"{GROUND}\"))\n\
-             #set text(font: {FONT}, size: 9pt, fill: rgb(\"{TEXT}\"), \
-             ligatures: false, hyphenate: false)\n\
-             #block(width: {WIDTH}pt)[\n\
-             #text(fill: rgb(\"{ACCENT}\"), {title})\n\
-             #v(2pt)\n\
-             #grid(columns: (auto, 1fr, auto), column-gutter: 12pt, row-gutter: 1pt,\n{cells})\n\
-             #v(4pt)\n\
-             #text(fill: rgb(\"{TEXT}\"), size: 8pt, {about})\n\
-             #v(1pt)\n\
-             #text(fill: rgb(\"{DIM}\"), size: 7.5pt, {help})\n]",
-            title = literal(&title),
-            about = literal(&about),
-            help = literal(&help),
-        )
+        let detail = if rows.is_empty() {
+            String::from("Nothing found")
+        } else {
+            about
+        };
+        for text in [detail, help] {
+            let _ = writeln!(
+                content,
+                "#block(width: 100%, height: {}pt, inset: (x: 8pt), clip: true, align(horizon, text(size: {}pt, fill: rgb({:?}), fit({}))))",
+                t::ROW,
+                t::SMALL,
+                t::QUIET,
+                literal(&text)
+            );
+        }
+        crate::chrome::pane(&title, &content, width, (n + 2) as f64 * t::ROW)
     }
 
     /// What is said under the rows of the panel: of the chosen row, and
