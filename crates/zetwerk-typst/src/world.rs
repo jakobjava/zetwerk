@@ -28,10 +28,29 @@ use typst_kit::fonts::{self, FontStore};
 
 use crate::packages::PackageDirs;
 
+/// Parse bundled faces once, also when headless tests open many projects.
+fn bundled_fonts() -> impl Iterator<Item = (Font, typst::text::FontInfo)> {
+    static FONTS: std::sync::LazyLock<Vec<Font>> = std::sync::LazyLock::new(|| {
+        let faces: &[&'static [u8]] = &[
+            include_bytes!("../../../third_party/fonts/source-code-pro/SourceCodePro-Regular.otf"),
+            include_bytes!("../../../third_party/fonts/source-sans/SourceSans3-Bold.otf"),
+            include_bytes!("../../../third_party/fonts/source-sans/SourceSans3-BoldIt.otf"),
+            include_bytes!("../../../third_party/fonts/source-sans/SourceSans3-It.otf"),
+            include_bytes!("../../../third_party/fonts/source-sans/SourceSans3-Regular.otf"),
+            include_bytes!("../../../third_party/fonts/source-sans/SourceSans3-Semibold.otf"),
+        ];
+        faces
+            .iter()
+            .flat_map(|&data| Font::iter(Bytes::new(data)))
+            .collect()
+    });
+    FONTS.iter().map(|font| (font.clone(), font.info().clone()))
+}
+
 /// Which fonts an [`Environment`] offers to documents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FontSet {
-    /// Only the fonts shipped with Typst. Deterministic across machines, so
+    /// Only the fonts shipped with Typst and zetwerk. Deterministic across machines, so
     /// this is what tests and benchmarks use.
     Embedded,
     /// Embedded fonts plus everything installed on the system.
@@ -63,6 +82,8 @@ impl Environment {
         if font_set == FontSet::EmbeddedAndSystem {
             store.extend(fonts::system());
         }
+        // Keep the precedence of fonts already available to existing documents.
+        store.extend(bundled_fonts());
         Arc::new(Self {
             library: LazyHash::new(Library::default()),
             fonts: store,

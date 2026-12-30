@@ -54,6 +54,11 @@ directory).
 Optional extras: `wl-clipboard` or `xclip` for the system clipboard, and
 Hunspell dictionaries (`hunspell-en_gb`, `hunspell-de`, …) for spelling.
 
+Zetwerk bundles [Source Sans 3 and Source Code Pro](third_party/fonts/README.md)
+for the interface. New templates use Source Sans 3. Install that family as
+well if you compile those documents outside Zetwerk with the Typst CLI.
+Existing documents keep their own font settings.
+
 ## First steps
 
 ```sh

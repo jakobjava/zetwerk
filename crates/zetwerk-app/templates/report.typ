@@ -1,5 +1,5 @@
 #set page(paper: "a4", margin: (inside: 3cm, outside: 2.5cm, y: 3cm), numbering: "1")
-#set text(size: 11pt)
+#set text(font: "Source Sans 3", size: 11pt)
 #set par(justify: true)
 #set heading(numbering: "1.1")
 #show heading.where(level: 1): it => pagebreak(weak: true) + v(2em) + it + v(1em)

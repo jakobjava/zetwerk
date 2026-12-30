@@ -10,15 +10,19 @@ data=${XDG_DATA_HOME:-$HOME/.local/share}
 
 if [ "${1:-}" = remove ]; then
     rm -f "$bin/zetwerk" "$data/applications/zetwerk.desktop" \
-        "$data/icons/hicolor/scalable/apps/zetwerk.svg"
+        "$data/icons/hicolor/scalable/apps/zetwerk.svg" \
+        "$data/licenses/zetwerk/source-sans.md" "$data/licenses/zetwerk/source-code-pro.md"
     echo "removed"
     exit 0
 fi
 
-cargo build --release --workspace "$@"
+cargo build --locked --release --workspace "$@"
 install -Dm755 target/release/zetwerk "$bin/zetwerk"
 install -Dm644 packaging/zetwerk.desktop "$data/applications/zetwerk.desktop"
 install -Dm644 packaging/zetwerk.svg "$data/icons/hicolor/scalable/apps/zetwerk.svg"
+for family in source-sans source-code-pro; do
+    install -Dm644 "third_party/fonts/$family/LICENSE.md" "$data/licenses/zetwerk/$family.md"
+done
 command -v update-desktop-database >/dev/null && update-desktop-database "$data/applications" || true
 echo "installed: $bin/zetwerk"
 case ":$PATH:" in

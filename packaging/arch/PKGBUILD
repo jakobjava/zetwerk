@@ -6,7 +6,7 @@ pkgrel=1
 pkgdesc="A keyboard-driven editor that typesets Typst documents on the page"
 arch=('x86_64')
 url="https://github.com/jakobjava/zetwerk"
-license=('MIT OR Apache-2.0')
+license=('MIT OR Apache-2.0' 'OFL-1.1')
 depends=('gcc-libs' 'glibc')
 makedepends=('cargo' 'git')
 optdepends=(
@@ -44,6 +44,10 @@ check() {
 
 package() {
     cd zetwerk
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE-MIT LICENSE-APACHE
+    for family in source-sans source-code-pro; do
+        install -Dm644 "third_party/fonts/$family/LICENSE.md" "$pkgdir/usr/share/licenses/$pkgname/$family.md"
+    done
     install -Dm755 target/release/zetwerk "$pkgdir/usr/bin/zetwerk"
     install -Dm644 packaging/zetwerk.desktop "$pkgdir/usr/share/applications/zetwerk.desktop"
     install -Dm644 packaging/zetwerk.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/zetwerk.svg"

@@ -1,5 +1,5 @@
 #set page(paper: "a4", margin: (x: 2.5cm, top: 2.5cm, bottom: 3cm))
-#set text(size: 11pt)
+#set text(font: "Source Sans 3", size: 11pt)
 #set par(justify: true)
 
 #align(right)[
